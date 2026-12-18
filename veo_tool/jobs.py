@@ -277,6 +277,9 @@ class Runner:
     def _handle_error(self, job: Job, e: Exception, attempt: int, retries: int) -> bool:
         """Trả về True nếu nên thử lại."""
         msg = str(e)[:300]
+        if type(e).__name__ == "TimeoutError" and "Locator" in msg:  # lỗi chờ của trình duyệt (Flow): tạm thời, thử lại
+            msg = "Trang Flow phản hồi chậm (hết thời gian chờ bấm/nhập), sẽ thử lại"
+            e = RuntimeError(msg)
         if isinstance(e, NonRetryableError):
             self._update(job, FAILED, msg)
             return False

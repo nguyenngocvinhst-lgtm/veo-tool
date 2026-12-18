@@ -1,5 +1,8 @@
 # Thay đổi
 
+## v1.0.4 (chạy nhiều luồng Flow ổn định hơn, 12/2026)
+- **Sửa "Locator.click: Timeout 30000ms" khi chạy 3–4 luồng:** khi Flow đang trả lời cảnh trước, ô nhập tạm bận. Tool nay chờ ô nhập rảnh (tối đa 90 giây, tự bấm Esc nếu có hộp thoại) rồi mới gửi; nếu vẫn không được thì **tự thử lại**, không đánh Lỗi ngay.
+
 ## v1.0.3 (Flow tự kết nối lại, 12/2026)
 - **Sửa báo lỗi nhầm "Flow báo: Trang web này được bảo vệ…":** đó là dòng chữ reCAPTCHA / Chính sách quyền riêng tư của Google, không phải lỗi video. Tool bỏ qua các dòng chữ pháp lý này.
 - **Tự kết nối lại project:** nếu cửa sổ Flow bị chuyển sang trang khác (trang nâng cấp gói, trang chủ…), tool tự quay lại đúng project đang làm rồi tạo tiếp.

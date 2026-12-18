@@ -1,7 +1,7 @@
 {
-  "version": "1.0.3",
-  "notes": "Flow: bỏ qua dòng chữ reCAPTCHA bị báo nhầm là lỗi; tự quay lại project khi cửa sổ Flow bị chuyển trang; sửa lỗi Locator.click Timeout.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.3.zip",
-  "sha256": "9928b4b8ffc424fe6a9e0e7ca700583f98f3bff298e2293770fef38c4a9428ce",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.3.zip"
+  "version": "1.0.4",
+  "notes": "Chạy 3–4 luồng Flow ổn định hơn: chờ ô nhập rảnh rồi mới gửi, tự thử lại thay vì báo lỗi Locator.click Timeout.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.4.zip",
+  "sha256": "d60ef9588cbd2bc335467775483140d952c69e27fcc3b6160e8a3bcfd8a8cd1b",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.4.zip"
 }

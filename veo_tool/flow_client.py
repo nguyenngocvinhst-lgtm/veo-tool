@@ -679,19 +679,23 @@ class FlowSession:
         page.wait_for_timeout(2500)
 
     def _fill_prompt(self, box, text: str):
-        try:
-            box.click(timeout=8000)
-        except Exception:
-            # có hộp thoại / trang nâng cấp che ô nhập: đóng nó rồi thử lại
-            for _ in range(2):
-                self.page.keyboard.press("Escape")
-                self.page.wait_for_timeout(500)
-            box = self._ensure_project()
+        # Ô nhập có thể tạm bận (Flow đang trả lời cảnh trước khi chạy nhiều luồng) hoặc bị hộp thoại che:
+        # chờ tối đa ~90 giây, bấm Esc để đóng hộp thoại, rồi mới báo lỗi (lỗi này tool tự thử lại).
+        end = time.time() + 90
+        tries = 0
+        while True:
+            tries += 1
             try:
-                box.click(timeout=8000, force=True)
+                box.click(timeout=5000, force=tries > 3)
+                break
             except Exception:
-                raise RuntimeError("Ô nhập prompt trên Flow đang bị che (hộp thoại / trang khác đang mở). "
-                                   "Tool sẽ thử lại; nếu vẫn lỗi hãy đóng hộp thoại trong cửa sổ Flow.")
+                if time.time() > end:
+                    raise RuntimeError("Ô nhập prompt trên Flow đang bận hoặc bị che quá lâu. Tool sẽ thử lại; "
+                                       "nếu vẫn lỗi hãy giảm số luồng xuống 2 hoặc đóng hộp thoại trong cửa sổ Flow.")
+                if tries % 2 == 0:
+                    self.page.keyboard.press("Escape")
+                self.page.wait_for_timeout(2000)
+                box = self._first_visible("prompt_box", 5) or self._ensure_project()
         try:
             box.fill(text)
         except Exception:
