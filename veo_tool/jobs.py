@@ -160,7 +160,7 @@ class Runner:
     def _throttle(self):
         """Giãn cách các lần gửi ~2 giây để không dồn 5 yêu cầu cùng lúc (tránh lỗi 429)."""
         with self._submit_lock:
-            gap = 6.0 if self.flow else 2.0  # Flow: giãn cách thưa hơn như người bấm tay
+            gap = 3.0 if self.flow else 2.0  # Flow: giãn cách 3 giây giữa các lần gửi
             wait = self._last_submit + gap - time.time()
             if wait > 0:
                 time.sleep(wait)
@@ -227,7 +227,8 @@ class Runner:
             poll_errors = 0
             started = time.time()
             while not client.done(op):
-                if self._sleep(self.s.poll_seconds, self._force):
+                poll = min(self.s.poll_seconds, 4) if self.flow else self.s.poll_seconds  # Flow: kiểm tra thường hơn, tải video sớm hơn
+                if self._sleep(poll, self._force):
                     self._abandon(client, op)
                     self._update(job, FAILED, "Đã hủy chờ (video trên Google vẫn bị tính phí)")
                     return
@@ -240,7 +241,8 @@ class Runner:
                         self._abandon(client, op)
                         self._update(job, FAILED, f"Mất kết nối quá lâu khi chờ video: {e}")
                         return
-                    self._update(job, RUNNING, f"Lỗi mạng khi chờ ({poll_errors}), hỏi lại…")
+                    self._update(job, RUNNING, (f"Flow phản hồi chậm ({poll_errors}), vẫn đang chờ video…" if self.flow
+                                                else f"Lỗi mạng khi chờ ({poll_errors}), hỏi lại…"))
                 if time.time() - started > 20 * 60:
                     self._abandon(client, op)
                     self._update(job, FAILED, "Quá 20 phút chưa xong, bấm Tạo lại video")

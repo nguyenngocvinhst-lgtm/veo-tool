@@ -60,6 +60,8 @@ class Settings:
     flow_warned: bool = False
     # câu dặn thêm trước mỗi prompt (Flow mới nhập qua khung trò chuyện, cần nói rõ là tạo VIDEO)
     flow_prompt_prefix: str = "Create exactly 1 video (not an image), do not ask questions, use this prompt exactly: "
+    flow_auto_approve: bool = True     # tự bấm "Phê duyệt" khi Flow hỏi xác nhận trừ credit
+    flow_always_approve: bool = True   # bấm "Luôn phê duyệt trong dự án" để Flow không hỏi lại
     # Tự cập nhật (v1.0): để trống update_url = dùng kho GitHub mặc định
     update_url: str = ""
     auto_check_update: bool = True

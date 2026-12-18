@@ -34,7 +34,7 @@ from .veo_client import BlockedError, NonRetryableError, VideoRequest, is_policy
 
 DEFAULT_FLOW_URL = "https://flow.google.com/"
 
-SELECTORS_VERSION = "0.9.1"
+SELECTORS_VERSION = "1.0.2"
 DEFAULT_SELECTORS: dict = {
     "_phien_ban": SELECTORS_VERSION,
     "_ghi_chu": "File này tool tự tạo. Khi Flow đổi giao diện có thể sửa các selector (CSS/Playwright) ở đây. "
@@ -76,7 +76,13 @@ DEFAULT_SELECTORS: dict = {
         "button:has-text('Save')", "button:has-text('Lưu')", "button:has-text('Done')", "button:has-text('Xong')",
     ],
     # chữ báo lỗi / bị chặn / hết lượt (so sánh chữ thường, không dấu)
-    "error_words": ["failed", "something went wrong", "khong thanh cong", "da xay ra loi", "that bai", "generation failed"],
+    "error_words": ["failed", "something went wrong", "khong thanh cong", "da xay ra loi", "that bai", "generation failed",
+                    "confirmation timed out", "generation was cancelled", "het thoi gian xac nhan", "da bi huy"],
+    # Flow (12/2026) hỏi "Bạn có muốn tôi bắt đầu tạo... với chi phí N tín dụng không?" → tool tự bấm.
+    # Bấm "Luôn phê duyệt trong dự án" trước để các cảnh sau Flow không hỏi lại.
+    "approve_always_texts": ["Luôn phê duyệt trong dự án", "Always approve in project", "Always approve in this project",
+                             "Always approve"],
+    "approve_texts": ["Phê duyệt", "Approve"],
     "policy_words": ["policy", "violat", "chinh sach", "vi pham", "unsafe", "might violate", "harmful"],
     "quota_words": ["out of credits", "not enough credits", "het credit", "khong du credit", "limit reached",
                     "too many", "qua nhieu", "try again later", "thu lai sau"],
@@ -390,6 +396,37 @@ _CAPTURE_JS = r"""
 """
 
 # liệt kê mọi video trên trang + chữ của "ô" chứa nó + chữ đứng NGAY TRƯỚC nó (khung trò chuyện: prompt ở bong bóng trước)
+_APPROVE_JS = r"""
+(arg) => {
+  const want = arg.texts.map(s => s.trim().toLowerCase());
+  const ign = arg.ignore || [];
+  const vis = e => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e);
+                     return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  const ignored = e => ign.some(s => { try { return !!e.closest(s); } catch (x) { return false; } });
+  const found = [];
+  for (const n of document.querySelectorAll('button, [role=button], [role=option], [role=menuitem], li, span, div, a')) {
+    const t = (n.innerText || '').trim().toLowerCase();
+    if (!t || t.length > 60) continue;
+    // chữ của nút có thể kèm icon: "check\nPhê duyệt"
+    const label = t.split('\n').map(x => x.trim()).filter(x => x && x !== 'check' && x !== 'done').join(' ');
+    const k = want.indexOf(label);
+    if (k < 0) continue;
+    if (Array.from(n.children).some(c => (c.innerText || '').trim().toLowerCase() === t)) continue;  // lấy phần tử trong cùng
+    if (n.dataset.veoApproved || !vis(n) || ignored(n)) continue;
+    if (n.closest('[disabled], [aria-disabled=true]')) continue;
+    found.push({n, k});
+  }
+  if (!found.length) return false;
+  const best = Math.min(...found.map(f => f.k));            // ưu tiên "Luôn phê duyệt"
+  const pick = found.filter(f => f.k === best).pop().n;     // câu hỏi mới nhất (cuối trang)
+  found.forEach(f => f.n.dataset.veoApproved = '1');        // câu hỏi cũ/hết hạn: không bấm lại
+  const target = pick.closest('button, [role=button], [role=option], [role=menuitem], mat-chip, mat-chip-option') || pick;
+  target.click();
+  return true;
+}
+"""
+
+
 _SCAN_JS = r"""
 (errWords) => {
   window.__veoErrSeq = window.__veoErrSeq || 0;
@@ -468,6 +505,8 @@ class FlowSession:
         self.history: list[dict] = []      # mọi cảnh đã gửi (kể cả đã xong) để biết video/lỗi là của ai
         self.url_fail: dict[str, int] = {}
         self._ids = itertools.count(1)
+        self._refresh_lock = threading.Lock()
+        self._last_refresh = 0.0
 
     # ----- kết nối (chạy trên luồng worker) -----
     def _connect(self):
@@ -552,6 +591,19 @@ class FlowSession:
             "Không thấy ô nhập prompt trên Flow. Hãy mở (hoặc tạo) 1 project trong cửa sổ Flow rồi bấm BẮT ĐẦU lại. "
             "Nếu đã mở project mà vẫn báo lỗi này thì Flow đã đổi giao diện: bấm '🔍 Ghi lại trang Flow' và gửi thư mục "
             "đó để sửa.")
+
+    def _approve(self) -> bool:
+        """Tự bấm nút xác nhận trừ credit của Flow. Chỉ bấm đúng chữ Phê duyệt / Luôn phê duyệt (không bao giờ Từ chối)."""
+        if not getattr(self.s, "flow_auto_approve", True):
+            return False
+        texts = (self.sel.get("approve_always_texts", []) if getattr(self.s, "flow_always_approve", True) else []) \
+            + self.sel.get("approve_texts", [])
+        if not texts:
+            return False
+        try:
+            return bool(self.page.evaluate(_APPROVE_JS, {"texts": texts, "ignore": self.sel.get("ignore_inside", [])}))
+        except Exception:
+            return False
 
     def _video_srcs(self) -> set[str]:
         try:
@@ -650,6 +702,16 @@ class FlowSession:
             box.press("Enter")
         op["t"] = time.time()
         self.page.wait_for_timeout(2500)
+        # Flow hỏi xác nhận credit → tự bấm Phê duyệt (đợi tối đa ~20 giây cho câu hỏi hiện ra)
+        end = time.time() + 20
+        while time.time() < end:
+            if self._approve():
+                op["approved"] = True
+                self.page.wait_for_timeout(1500)
+                break
+            if self._video_srcs() - op["baseline"]:
+                break
+            self.page.wait_for_timeout(1000)
         # Flow có hiện thông báo lỗi ngay (hết credit, quá nhiều yêu cầu…)?
         scan = self.page.evaluate(_SCAN_JS, self.sel["quota_words"])
         new_err = [e for e in scan["errors"] if e["id"] not in op["base_errors"]]
@@ -676,6 +738,8 @@ class FlowSession:
         """Đọc trang + phản hồi mạng, gán video/lỗi cho các cảnh đang chờ."""
         self._connect()
         self.page.wait_for_timeout(300)
+        if any(o["state"] == "running" for o in self.ops):
+            self._approve()  # câu hỏi xác nhận hiện muộn
         self._absorb_capture()
         now = time.time()
         sel = self.sel
@@ -852,7 +916,13 @@ class FlowSession:
         return self.w.call(self._do_submit, req, op, timeout=300)
 
     def refresh(self):
-        return self.w.call(self._refresh, timeout=120)
+        # nhiều cảnh cùng chờ: 1 lần đọc trang dùng chung cho tất cả trong 2 giây (đỡ tải, nhanh hơn)
+        with self._refresh_lock:
+            if time.time() - self._last_refresh < 2:
+                return None
+            r = self.w.call(self._refresh, timeout=180)
+            self._last_refresh = time.time()
+            return r
 
     def download(self, op) -> bytes:
         return self.w.call(self._download, op, timeout=400)

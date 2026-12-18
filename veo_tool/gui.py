@@ -1514,6 +1514,8 @@ class MainWindow(QMainWindow):
         self.btn_stop.setText("■ Dừng")
         self.statusBar().showMessage(f"Đang tạo {len(jobs)} video…")
         self.runner.start(jobs, self.s)
+        self.sp_threads.setEnabled(False)  # số luồng chỉ áp dụng khi bấm BẮT ĐẦU
+        self.sp_threads.setToolTip("Đổi số luồng sau khi chạy xong (hoặc Dừng rồi BẮT ĐẦU lại)")
 
     def stop(self):
         if not self.runner.running:
@@ -1530,6 +1532,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Đã dừng gửi video mới. Đang chờ tải các video đã gửi (đã bị tính phí)…")
 
     def on_finished(self):
+        self.sp_threads.setEnabled(True)
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.btn_stop.setText("■ Dừng")

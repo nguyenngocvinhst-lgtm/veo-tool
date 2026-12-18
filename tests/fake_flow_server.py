@@ -87,7 +87,7 @@ document.querySelector('.generate-icon-button').onclick = () => {
   const bot = document.createElement('div'); bot.className = 'msg bot'; bot.innerText = 'Đang tạo video của bạn...';
   document.getElementById('chat').append(user, bot);
   const id = 'media_' + Math.random().toString(36).slice(2) + '_yyyyyyyyyyyyyyyy';
-  setTimeout(async () => {
+  const run = () => setTimeout(async () => {
     fetch('/api/generate', {method: 'POST', body: JSON.stringify({prompt, id, frame, sent: text})});
     if (prompt.includes('BLOCK')) { bot.innerText = 'Rất tiếc, yêu cầu này có thể vi phạm chính sách của chúng tôi.'; return; }
     const r = await fetch('/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=tRARke&id=' + id + '&prompt=' + encodeURIComponent(prompt));
@@ -96,12 +96,29 @@ document.querySelector('.generate-icon-button').onclick = () => {
     const v = document.createElement('video'); v.src = '/gu/' + encodeURIComponent(prompt) + '=m22?id=' + id;
     bot.appendChild(v);
   }, 2500);
+  const mode = new URLSearchParams(location.search).get('mode') || '';
+  if (mode !== 'agentapprove' || window.alwaysOk) { run(); return; }
+  // Flow 12/2026: hỏi xác nhận credit; không ai bấm thì hủy sau 6 giây
+  bot.innerHTML = '<p>Bạn có muốn tôi bắt đầu tạo 1 video này với chi phí là 12 tín dụng không?</p>' +
+    '<div class=opts><button class=o1><i>check</i><span>Phê duyệt</span></button>' +
+    '<button class=o2><i>check</i><span>Luôn phê duyệt trong dự án</span></button>' +
+    '<button class=o3><i>close</i><span>Từ chối</span></button></div>';
+  let answered = false;
+  const timer = setTimeout(() => { if (answered) return; answered = true;
+    const m = document.createElement('p');
+    m.innerText = 'The generation was cancelled because the confirmation timed out, and no credits were spent.';
+    bot.appendChild(m); }, 6000);
+  bot.querySelector('.o1').onclick = () => { if (answered) return; answered = true; clearTimeout(timer); window.APPROVALS.push('once'); run(); };
+  bot.querySelector('.o2').onclick = () => { if (answered) return; answered = true; clearTimeout(timer); window.alwaysOk = true; window.APPROVALS.push('always'); fetch('/api/always', {method: 'POST', body: '{}'}); run(); };
+  bot.querySelector('.o3').onclick = () => { answered = true; fetch('/api/rejected', {method: 'POST', body: '{}'}); };
 };
+window.APPROVALS = [];
 </script></body></html>"""
 
 VIDEOS: dict[str, bytes] = {}
 UPLOADS: list[dict] = []
 WRONG_CLICKS: list[str] = []
+ALWAYS: list[int] = []
 OLD = {"prompt": "a red fox runs in snow", "id": "media_old_0000000000000000"}
 
 
@@ -171,8 +188,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if self.path.startswith("/api/wrong"):
+        if self.path.startswith("/api/wrong") or self.path.startswith("/api/rejected"):
             WRONG_CLICKS.append(self.path)
+        if self.path.startswith("/api/always"):
+            ALWAYS.append(1)
         UPLOADS.append(json.loads(self.rfile.read(n) or b"{}"))
         self._send(b"{}", "application/json")
 

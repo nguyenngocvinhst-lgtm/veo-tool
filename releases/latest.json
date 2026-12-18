@@ -1,7 +1,7 @@
 {
-  "version": "1.0.1",
-  "notes": "Sửa: Kiểm tra kết nối báo đúng 'project chưa bật thanh toán' thay vì 'thiếu quyền'.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.1.zip",
-  "sha256": "6b41ff521f0a1cd830b517b31f9c4afaf01e8b4a026adaaf6d2a972fd0f4a80d",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.1.zip"
+  "version": "1.0.2",
+  "notes": "Flow: tự bấm 'Luôn phê duyệt' khi Flow hỏi xác nhận credit (sửa lỗi video bị hủy 'confirmation timed out'); tạo nhanh hơn, chất lượng giữ nguyên.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.2.zip",
+  "sha256": "26ecf7e91374f00f9051ece695d77c860ceda330236abe88d017ee033475a8a2",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.2.zip"
 }

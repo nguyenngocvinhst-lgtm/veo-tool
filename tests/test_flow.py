@@ -112,3 +112,20 @@ def test_flow_image(tmp_path):
     _check(jobs)
     frames = [u.get("frame", "") for u in srv_mod.UPLOADS if u.get("prompt") in ("a dog jumps", "a bird flies")]
     assert all(f.startswith("frame:") for f in frames) and len(frames) == 2
+
+
+def test_flow_agent_approve(tmp_path):
+    """Flow 12/2026 hỏi 'Phê duyệt / Luôn phê duyệt trong dự án / Từ chối': tool tự bấm Luôn phê duyệt."""
+    srv_mod.ALWAYS.clear()
+    srv_mod.WRONG_CLICKS.clear()
+    prompts = ["a red fox runs in snow", "a boat on a calm lake at dawn", "children play football in a park"]
+    jobs, _ = _run("agentapprove", prompts, 1, tmp_path, 9426)
+    _check(jobs)
+    assert srv_mod.ALWAYS, "chưa bấm 'Luôn phê duyệt trong dự án'"
+    assert not srv_mod.WRONG_CLICKS, "đã bấm nhầm Từ chối hoặc nút tiện ích"
+
+
+def test_approval_timeout_is_error():
+    sel = fc.DEFAULT_SELECTORS
+    msg = "The generation was cancelled because the confirmation timed out, and no credits were spent."
+    assert fc.classify_failure(msg, sel) == "error"

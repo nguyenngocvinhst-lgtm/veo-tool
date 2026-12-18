@@ -1,5 +1,12 @@
 # Thay đổi
 
+## v1.0.2 (Flow tự phê duyệt + nhanh hơn, 12/2026)
+- **Sửa lỗi Flow hủy video "confirmation timed out":** Flow mới hỏi *"Bạn có muốn tôi bắt đầu tạo… 12 tín dụng không?"*. Tool nay **tự bấm "Luôn phê duyệt trong dự án"** (các cảnh sau Flow không hỏi lại), hoặc "Phê duyệt". Không bao giờ bấm "Từ chối". Nếu Flow vẫn hủy vì hết giờ xác nhận, tool nhận ra và tự gửi lại.
+- **Nhanh hơn, chất lượng giữ nguyên:** giãn cách giữa các lần gửi 6 → 3 giây; kiểm tra video xong mỗi 4 giây (trước 10 giây) nên tải về sớm hơn; nhiều cảnh chờ cùng lúc dùng chung 1 lần đọc trang Flow.
+- Ô số luồng bị khóa trong lúc đang chạy (đổi giữa chừng không có tác dụng, trước đây dễ hiểu nhầm).
+- Dòng "Lỗi mạng khi chờ" ở chế độ Flow đổi thành "Flow phản hồi chậm… vẫn đang chờ video" (không phải lỗi, tool tự hỏi lại).
+- Thêm 2 bài kiểm thử Flow có câu hỏi phê duyệt (tổng 43 bài đều qua).
+
 ## v1.0.1
 - Kiểm tra kết nối: lỗi "requires billing" giờ báo đúng là **project chưa bật thanh toán** (trước đây báo nhầm là thiếu quyền).
 
