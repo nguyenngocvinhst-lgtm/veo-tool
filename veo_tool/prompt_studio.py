@@ -111,7 +111,8 @@ Rules for every scene prompt:
   scene prompt refer to each character ONLY by their exact name from the character sheet (same spelling, never
   translate or replace it with "the mother", "the boy", "Mom"...). Do NOT describe or change their face, hair, body,
   age or clothes, and never introduce new outfits, props worn on the body or new recurring characters.
-  Refer to a fixed location by its id (e.g. B01) and only add what is new in this shot.
+  Name the fixed location ONLY in the separate "location" field (e.g. B01). NEVER write location ids such as
+  B01 or B03 inside the scene prompt text (Veo would draw them as letters); describe only what is new in this shot.
 - Keep visual style identical across all scenes: {style_lock_hint}
 - Audio: {dialogue_rule}. The AUDIO / ÂM THANH part of a scene prompt contains ONLY ambient sound, music and sound
   effects. NEVER put the narration text (or any voice-over words) inside the scene prompt: narration goes only in
@@ -189,9 +190,9 @@ LOCATION_HINT = ("A fixed description of a recurring location, 25-50 words: layo
 
 _LABELS = {
     "English": ("Visual style (identical in every scene)", "Characters (keep EXACTLY this look, same face, hair and "
-                "outfit in every scene)", "Scene", "Fixed location (layout only, lighting as described in the scene)"),
+                "outfit in every scene)", "Scene", "Setting layout (lighting as described above)"),
     "Vietnamese": ("Phong cách hình ảnh (giống hệt ở mọi cảnh)", "Nhân vật (giữ ĐÚNG ngoại hình này, cùng khuôn mặt, "
-                   "tóc và trang phục ở mọi cảnh)", "Cảnh", "Bối cảnh cố định (bố cục, ánh sáng theo mô tả của cảnh)"),
+                   "tóc và trang phục ở mọi cảnh)", "Cảnh", "Bố cục bối cảnh (ánh sáng theo mô tả ở trên)"),
 }
 
 
@@ -222,6 +223,18 @@ def strip_narration(body: str, narration: str) -> str:
     return re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s{2,}", " ", body)).strip()
 
 
+_LOC_ID = re.compile(r"(?<![\w-])B\d{1,3}(?![\w-])")
+
+
+def strip_location_ids(text: str) -> str:
+    """Xóa mã bối cảnh (B01, B03…) khỏi chữ gửi Veo: Veo vẽ nguyên chữ "B03" lên video."""
+    t = _LOC_ID.sub("", text)
+    t = re.sub(r"([:(])\s*[,;–-]\s*", r"\1 ", t)       # "BỐI CẢNH: B03, nhà…" -> "BỐI CẢNH: nhà…"
+    t = re.sub(r"\(\s*\)", "", t)
+    t = re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s{2,}", " ", t))
+    return t.strip()
+
+
 def scene_location(locations: list[dict], scene: dict) -> dict | None:
     lid = str(scene.get("location") or "").strip().lower()
     for b in locations:
@@ -246,8 +259,8 @@ def compose_prompt(body: str, style_lock: str, chars: list[dict], lang: str = "E
     if chars:
         parts.append(f"{ch_lbl}: " + " | ".join(f"{c['name']} = {_sentence(c['look']).rstrip('.')}" for c in chars) + ".")
     if location:
-        parts.append(f"{lo_lbl} {location['id']}: {_sentence(location['look'])}")
-    body = " ".join(body.split())
+        parts.append(f"{lo_lbl}: {_sentence(location['look'])}")
+    body = strip_location_ids(" ".join(body.split()))
     if not parts:
         return body
     # Phần RIÊNG của cảnh đứng đầu để Veo đọc nội dung cảnh trước, phần cố định (phong cách, nhân vật, bối cảnh) theo sau.
@@ -400,7 +413,8 @@ class PromptStudio:
                 data = self._ask(system, (
                     f"Title: {res.title}\nSTYLE LOCK (added automatically, do not repeat): {res.style_lock}\n"
                     f"CHARACTER SHEET (added automatically, do not repeat; refer only by these exact names: {names or '-'}):\n{chars}\n"
-                    f"LOCATION SHEET (added automatically, refer by id):\n{locs}\n"
+                    f"LOCATION SHEET (description added automatically; put the id only in the 'location' field, "
+                    f"never in the prompt text):\n{locs}\n"
                     f"Previous scene prompt for continuity: {prev}\n"
                     f"Write exactly {len(todo)} scene prompts for these beats, in order:\n" +
                     "\n".join(f"{k0 + i + 1}. {b}" for i, b in enumerate(todo)) +

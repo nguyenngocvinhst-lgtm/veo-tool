@@ -1,7 +1,7 @@
 {
-  "version": "1.0.13",
-  "notes": "Nhận và tải video trên Flow mới (flow.google.com): mở ô video đọc prompt để ghép đúng cảnh, tải qua nút Tải xuống 720p; tự mở Dự án mới ở trang chủ Flow.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.13.zip",
-  "sha256": "eecf6ac80ecaee89f8772341e1e839793f581e8a4a026c67ff767c7dab58f0d8",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.13.zip"
+  "version": "1.0.14",
+  "notes": "Sửa lỗi Veo vẽ chữ mã bối cảnh (B01, B03…) lên video: chữ gửi Veo chỉ còn mô tả bối cảnh.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.14.zip",
+  "sha256": "1fe4d4888314d22df274c6cc850266d97145e4c7b974a7e4570be009b7c2bcd4",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.14.zip"
 }

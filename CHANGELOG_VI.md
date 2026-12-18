@@ -1,5 +1,10 @@
 # Thay đổi
 
+## v1.0.14 (không còn chữ "B03" hiện trên video, 12/2026)
+- **Sửa lỗi Veo vẽ mã bối cảnh "B01", "B03"… thành chữ trên video.** Mã bối cảnh chỉ còn dùng bên trong tool (và trong NhanVat.txt), chữ gửi cho Veo chỉ có mô tả bối cảnh. Gemini được dặn không viết mã vào prompt, và nếu vẫn viết thì tool tự xóa.
+- Nhãn "Fixed location B01" trong prompt đổi thành "Setting layout" (không còn mã, không còn chữ "Fixed location").
+- Prompt tạo bằng bản cũ vẫn còn mã B01…, hãy bấm TẠO PROMPT lại.
+
 ## v1.0.13 (nhận và tải video trên Flow mới flow.google.com, 12/2026)
 - **Sửa lỗi "đã tạo xong trên Flow mà tool không tải về".** Flow mới hiện video dưới dạng ảnh xem trước (không còn thẻ video), nên bản cũ không thấy. Nay tool nhận các ô video này, **mở từng ô để đọc prompt gốc** Flow ghi bên phải rồi mới ghép đúng cảnh (không đoán theo thứ tự, tránh nhầm cảnh khi chạy nhiều luồng).
 - Tải video bằng link gốc; nếu Flow không cho tải thẳng thì tool **bấm nút "Tải xuống" → "720p – Kích thước gốc"** của Flow giống như bạn tự tải.

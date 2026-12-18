@@ -57,7 +57,7 @@ def test_every_scene_repeats_full_character_sheet(monkeypatch):
 
 def test_vietnamese_labels_and_saved_sheet(monkeypatch, tmp_path):
     res, _ = _run(monkeypatch, "Vietnamese")
-    assert res.prompts[0].startswith("SETTING: B01") and "Phong cách hình ảnh" in res.prompts[0]
+    assert res.prompts[0].startswith("SETTING: at dawn.") and "Phong cách hình ảnh" in res.prompts[0]
     assert "Nhân vật (giữ ĐÚNG ngoại hình" in res.prompts[0]
     res.save(tmp_path, 8)
     sheet = (tmp_path / "NhanVat.txt").read_text(encoding="utf-8")
@@ -166,3 +166,10 @@ def test_rules_cover_all_recurring_characters_and_audio(monkeypatch):
     assert "animals, birds, magical beings" in fm.calls[0]
     assert "NEVER put the narration text" in fm.systems[0] and "no voice-over" in fm.systems[0]
     assert "Do NOT mention time of day" in fm.calls[0]
+
+
+def test_location_ids_never_sent_to_veo(monkeypatch):
+    res, _ = _run(monkeypatch)
+    assert all("B01" not in p and "Fixed location" not in p for p in res.prompts)
+    assert KITCHEN in res.prompts[0] and "B01" not in res.prompts[0]
+    assert prompt_studio.strip_location_ids("BỐI CẢNH: B03, sân đình (B03) lúc tối.") == "BỐI CẢNH: sân đình lúc tối."
