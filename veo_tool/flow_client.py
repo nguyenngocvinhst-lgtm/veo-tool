@@ -1,0 +1,930 @@
+"""Tạo video qua Google Flow (labs.google/fx/tools/flow) bằng tài khoản Google AI Pro/Ultra CỦA BẠN.
+
+Cách làm: tool mở Chrome (hoặc Edge) thật với một hồ sơ riêng, bạn tự đăng nhập 1 lần. Khi chạy, tool
+điều khiển chính trang Flow đó: dán prompt, (tải ảnh lên nếu là Image to Video), bấm Tạo, chờ video xong rồi tải về.
+
+Không dùng API trả phí, chỉ trừ credit Flow trong gói của bạn.
+Lưu ý: tự động hóa Flow trái điều khoản của Google, tài khoản có thể bị giới hạn/khóa; Flow đổi giao diện thì
+phần này có thể hỏng. Các "selector" (cách tìm ô prompt, nút Tạo…) nằm trong file flow_selectors.json ở thư mục
+cài đặt để sửa nhanh mà không cần bản mới.
+
+Playwright (sync API) không dùng chung được giữa nhiều luồng, nên mọi thao tác trình duyệt chạy trên MỘT luồng
+riêng (_Worker); các luồng của hàng đợi chỉ gửi việc sang và chờ kết quả.
+"""
+from __future__ import annotations
+
+import base64
+import itertools
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import unicodedata
+from concurrent.futures import Future
+from pathlib import Path
+from urllib.request import urlopen
+
+from .config import Settings, config_dir
+from .veo_client import BlockedError, NonRetryableError, VideoRequest, is_policy_error
+
+DEFAULT_FLOW_URL = "https://flow.google.com/"
+
+SELECTORS_VERSION = "0.9.1"
+DEFAULT_SELECTORS: dict = {
+    "_phien_ban": SELECTORS_VERSION,
+    "_ghi_chu": "File này tool tự tạo. Khi Flow đổi giao diện có thể sửa các selector (CSS/Playwright) ở đây. "
+                "Xóa file để quay về mặc định.",
+    # ô nhập prompt: lấy ô ĐANG HIỆN đầu tiên khớp
+    "prompt_box": [
+        "div.ProseMirror[role='textbox']", "[role='textbox'][aria-label*='tạo gì' i]",
+        "[role='textbox'][aria-label*='create' i]", "[contenteditable='true'][role='textbox']",
+        "textarea[placeholder*='video' i]", "div[contenteditable='true']", "textarea",
+    ],
+    # bỏ qua ô/nút do tiện ích trình duyệt chèn vào (AITOPIA, trợ lý AI…)
+    "ignore_inside": ["[class*='ait-']", "[class*='aifnmjmchg']", "[class*='aitopia']", "[id*='aitopia']",
+                      "[class*='monica']", "[class*='sider']", "[class*='maxai']", "[class*='harpa']"],
+    # nút gửi / tạo video
+    "submit_button": [
+        "button.generate-icon-button", "button[aria-label='Bắt đầu tạo']", "button[aria-label*='Bắt đầu tạo' i]",
+        "button[aria-label*='Create' i]", "button[aria-label*='Generate' i]", "button[aria-label*='Send' i]",
+        "button[aria-label*='Tạo' i]", "button[aria-label*='Gửi' i]",
+        "button:has(i:text-is('arrow_forward'))", "button:has(i:text-is('send'))", "button[type='submit']",
+    ],
+    # nút mở project mới khi đang ở trang chủ Flow
+    "new_project_button": [
+        "button:has-text('New project')", "a:has-text('New project')", "button:has-text('Dự án mới')",
+        "a:has-text('Dự án mới')", "button:has-text('Tạo dự án')",
+    ],
+    # chỗ tải ảnh lên (Image to Video / Frames to Video)
+    "add_image_button": [
+        "button[aria-label*='Thêm thành phần' i]", "button[aria-label*='Add to prompt' i]",
+        "button[aria-label*='Add media' i]",
+        "button[aria-label*='Add' i]:has(i:text-is('add'))", "button:has(i:text-is('add'))",
+        "button[aria-label*='frame' i]", "button[aria-label*='image' i]",
+    ],
+    "upload_button": ["button:has-text('Upload')", "button:has-text('Tải lên')", "[role='menuitem']:has-text('Tải lên')",
+                      "[role='menuitem']:has-text('Upload')", "button:has(i:text-is('upload'))",
+                      "[role='menuitem']:has(i:text-is('upload'))"],
+    "file_input": ["input[type='file']"],
+    "after_upload_buttons": [
+        "button:has-text('Crop and save')", "button:has-text('Cắt và lưu')", "button:has-text('Crop and Save')",
+        "button:has-text('Save')", "button:has-text('Lưu')", "button:has-text('Done')", "button:has-text('Xong')",
+    ],
+    # chữ báo lỗi / bị chặn / hết lượt (so sánh chữ thường, không dấu)
+    "error_words": ["failed", "something went wrong", "khong thanh cong", "da xay ra loi", "that bai", "generation failed"],
+    "policy_words": ["policy", "violat", "chinh sach", "vi pham", "unsafe", "might violate", "harmful"],
+    "quota_words": ["out of credits", "not enough credits", "het credit", "khong du credit", "limit reached",
+                    "too many", "qua nhieu", "try again later", "thu lai sau"],
+    "login_hosts": ["accounts.google.com"],
+    # Flow mới (khung trò chuyện "Bạn muốn tạo gì?"): thêm câu dặn trước prompt để chắc chắn tạo VIDEO
+    "prompt_prefix": "Create exactly 1 video (not an image), do not ask questions, use this prompt exactly: ",
+}
+
+
+def load_selectors() -> dict:
+    p = config_dir() / "flow_selectors.json"
+    sel = json.loads(json.dumps(DEFAULT_SELECTORS))
+    if p.exists():
+        try:
+            user = json.loads(p.read_text(encoding="utf-8"))
+            if user.get("_phien_ban") != SELECTORS_VERSION:  # file của bản cũ → ghi đè bằng mặc định mới
+                raise ValueError("old")
+            for k, v in user.items():
+                if k in sel and type(v) is type(sel[k]):
+                    sel[k] = v
+        except Exception:
+            try:
+                p.write_text(json.dumps(DEFAULT_SELECTORS, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+    else:
+        try:
+            p.write_text(json.dumps(DEFAULT_SELECTORS, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    return sel
+
+
+# ---------------------------------------------------------------- tiện ích thuần (có kiểm thử)
+
+def norm(s: str) -> str:
+    """Chữ thường, bỏ dấu, gộp khoảng trắng: để so prompt / chữ báo lỗi cho chắc."""
+    s = unicodedata.normalize("NFD", s or "")
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn").replace("đ", "d").replace("Đ", "d")
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def snippet(prompt: str, n: int = 40) -> str:
+    return norm(prompt)[:n]
+
+
+_URL_RE = re.compile(r"https?://[^\s\"'\\<>)\]]+")
+_IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico")
+
+
+def unescape_text(t: str) -> str:
+    return (t.replace("\\u003d", "=").replace("\\u0026", "&").replace("\\u002F", "/").replace("\\u002f", "/")
+            .replace("\\/", "/").replace("\\\\", "\\"))
+
+
+_SKIP_HOSTS = ("fonts.g", "gstatic.com", "www.google.com", "accounts.google", "support.google", "policies.google",
+               "schema.org", "w3.org", "googletagmanager", "google-analytics", "youtube.com", "goo.gl", "g.co/")
+
+
+def extract_video_urls(text: str) -> list[str]:
+    """Tìm link CÓ THỂ là video trong phản hồi mạng của Flow (JSON/batchexecute).
+    Link chắc chắn là video xếp trước; link chưa rõ (googleusercontent…) xếp sau, khi tải sẽ kiểm tra lại."""
+    sure, maybe = [], []
+    for u in _URL_RE.findall(unescape_text(text or "")):
+        u = u.rstrip(",;")
+        low = u.lower().split("?")[0]
+        if low.endswith(_IMG_EXT) or "thumbnail" in low or "/image" in low or any(h in low for h in _SKIP_HOSTS):
+            continue
+        if ".mp4" in low or "video" in low or "fife" in u.lower():
+            if u not in sure:
+                sure.append(u)
+        elif ("storage.googleapis.com" in low or "googleusercontent.com" in low or "/media" in low
+              or "download" in low):
+            if u not in maybe:
+                maybe.append(u)
+    return sure + [u for u in maybe if u not in sure]
+
+
+def _loads_loose(text: str):
+    t = text.strip()
+    if t.startswith(")]}'"):
+        t = t[4:].lstrip()
+    try:
+        return json.loads(t)
+    except Exception:
+        pass
+    # batchexecute: nhiều dòng "độ dài" + JSON
+    out = []
+    for line in t.splitlines():
+        line = line.strip()
+        if line[:1] in "[{":
+            try:
+                out.append(json.loads(line))
+            except Exception:
+                pass
+    return out or None
+
+
+_ID_RE = re.compile(r"^[A-Za-z0-9_\-:/.]{16,200}$")
+
+
+def find_records(text: str, snip: str) -> list[dict]:
+    """Trong 1 phản hồi JSON, tìm các 'bản ghi' nhỏ nhất vừa chứa prompt (snip) vừa chứa link video.
+    Trả về [{"urls": [...], "ids": set(...), "failed": bool}]."""
+    data = _loads_loose(text)
+    if data is None:
+        return []
+    found: list[dict] = []
+
+    def walk(node, depth=0):
+        hp, urls, ids, fail = False, [], set(), False
+        if depth > 60:
+            return hp, urls, ids, fail
+        if isinstance(node, str):
+            st = node.strip()
+            if st[:1] in "[{" and len(st) > 20:
+                try:
+                    return walk(json.loads(st), depth + 1)
+                except Exception:
+                    pass
+            if snip and snip in norm(node):
+                hp = True
+            urls = extract_video_urls(node) if node.startswith("http") else []
+            if _ID_RE.match(node) and not node.startswith("http"):
+                ids.add(node)
+            if re.search(r"(?i)status[_a-z]*fail", node) or node.upper().endswith("_FAILED"):
+                fail = True
+            return hp, urls, ids, fail
+        children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else []
+        child_hits = False
+        for ch in children:
+            a, b, c, d = walk(ch, depth + 1)
+            if a and (b or d) and isinstance(ch, (dict, list)):
+                child_hits = True
+            hp = hp or a
+            urls += [u for u in b if u not in urls]
+            ids |= c
+            fail = fail or d
+        if hp and (urls or fail) and not child_hits and isinstance(node, (dict, list)):
+            found.append({"urls": list(urls), "ids": set(ids), "failed": fail and not urls,
+                          "policy": fail and bool(re.search(r"(?i)unsafe|policy|filter", json.dumps(node)[:20000]))})
+        return hp or False, urls, ids, fail
+    walk(data)
+    return found
+
+
+def all_ids(text: str) -> set[str]:
+    data = _loads_loose(text)
+    ids: set[str] = set()
+
+    def walk(n, d=0):
+        if d > 60:
+            return
+        if isinstance(n, str):
+            st = n.strip()
+            if st[:1] in "[{" and len(st) > 20:
+                try:
+                    walk(json.loads(st), d + 1)
+                    return
+                except Exception:
+                    pass
+            if _ID_RE.match(n) and not n.startswith("http"):
+                ids.add(n)
+        elif isinstance(n, dict):
+            for v in n.values():
+                walk(v, d + 1)
+        elif isinstance(n, list):
+            for v in n:
+                walk(v, d + 1)
+    if data is not None:
+        walk(data)
+    return ids
+
+
+def classify_failure(text: str, sel: dict) -> str | None:
+    """Trả về 'policy' | 'quota' | 'error' | None dựa trên chữ hiển thị."""
+    t = norm(text)
+    if any(w in t for w in sel["policy_words"]):
+        return "policy"
+    if any(w in t for w in sel["quota_words"]):
+        return "quota"
+    if any(w in t for w in sel["error_words"]):
+        return "error"
+    return None
+
+
+def is_mp4(data: bytes) -> bool:
+    return len(data) > 1000 and data[4:8] == b"ftyp"
+
+
+# ---------------------------------------------------------------- tìm & mở trình duyệt
+
+def find_browser(custom: str = "") -> str | None:
+    if custom and Path(custom).exists():
+        return custom
+    cands = []
+    for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            cands += [Path(base) / "Google/Chrome/Application/chrome.exe",
+                      Path(base) / "Microsoft/Edge/Application/msedge.exe"]
+    cands += [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")]
+    for c in cands:
+        if c.exists():
+            return str(c)
+    for name in ("chrome", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "msedge"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+def profile_dir() -> Path:
+    d = config_dir() / "flow_profile"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _port_open(port: int) -> bool:
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1.5) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def launch_browser(s: Settings, url: str | None = None) -> str:
+    """Mở Chrome với hồ sơ riêng + cổng điều khiển. Nếu đang mở rồi thì thôi. Trả về thông báo."""
+    port = int(s.flow_port or 9333)
+    if _port_open(port):
+        return "Trình duyệt Flow đang mở sẵn."
+    exe = find_browser(s.flow_browser_path)
+    if not exe:
+        raise NonRetryableError("Không tìm thấy Google Chrome hoặc Microsoft Edge. Cài Chrome rồi thử lại, "
+                                "hoặc chỉ đường dẫn chrome.exe trong ⚙ Cài đặt → Google Flow.")
+    args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={profile_dir()}",
+            "--no-first-run", "--no-default-browser-check", "--restore-last-session",
+            url or s.flow_url or DEFAULT_FLOW_URL]
+    if os.environ.get("VEO_FLOW_HEADLESS") == "1":  # chỉ dùng cho kiểm thử tự động
+        args[1:1] = ["--headless=new", "--no-sandbox"]
+    kw = {}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+    for _ in range(60):
+        if _port_open(port):
+            return "Đã mở trình duyệt Flow."
+        time.sleep(0.5)
+    raise NonRetryableError(
+        "Mở được trình duyệt nhưng không điều khiển được. Hãy TẮT HẲN cửa sổ Chrome của Flow (cả biểu tượng dưới khay) "
+        "rồi bấm lại. Nếu vẫn lỗi, đổi 'Cổng điều khiển' trong ⚙ Cài đặt → Google Flow.")
+
+
+# ---------------------------------------------------------------- luồng Playwright riêng
+
+class _Worker:
+    def __init__(self):
+        self.q: queue.Queue = queue.Queue()
+        self.t = threading.Thread(target=self._loop, daemon=True, name="flow-browser")
+        self.t.start()
+
+    def _loop(self):
+        while True:
+            fn, args, fut = self.q.get()
+            if fut.set_running_or_notify_cancel():
+                try:
+                    fut.set_result(fn(*args))
+                except BaseException as e:  # noqa: BLE001
+                    fut.set_exception(e)
+
+    def call(self, fn, *args, timeout: float = 600):
+        if threading.current_thread() is self.t:
+            return fn(*args)
+        fut: Future = Future()
+        self.q.put((fn, args, fut))
+        return fut.result(timeout=timeout)
+
+
+_CAPTURE_JS = r"""
+(() => {
+  if (window.__veoCapInstalled) return true;
+  window.__veoCapInstalled = true; window.__veoCap = [];
+  const keep = (url, text) => {
+    try {
+      if (!text || text.length < 30 || text.length > 8000000) return;
+      if (!/https?:/.test(text)) return;
+      window.__veoCap.push({url: String(url || ''), t: Date.now(), text: text});
+      if (window.__veoCap.length > 400) window.__veoCap.splice(0, 200);
+    } catch (e) {}
+  };
+  const of = window.fetch;
+  window.fetch = async function (...args) {
+    const r = await of.apply(this, args);
+    try {
+      const u = (args[0] && args[0].url) || args[0];
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (!/image|video|audio|font|css|javascript|octet/.test(ct)) r.clone().text().then(t => keep(u, t)).catch(() => {});
+    } catch (e) {}
+    return r;
+  };
+  const oo = XMLHttpRequest.prototype.open, os = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, u) { this.__veoU = u; return oo.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function () {
+    this.addEventListener('load', () => {
+      try { if (this.responseType === '' || this.responseType === 'text') keep(this.__veoU, this.responseText); } catch (e) {}
+    });
+    return os.apply(this, arguments);
+  };
+  return true;
+})()
+"""
+
+# liệt kê mọi video trên trang + chữ của "ô" chứa nó + chữ đứng NGAY TRƯỚC nó (khung trò chuyện: prompt ở bong bóng trước)
+_SCAN_JS = r"""
+(errWords) => {
+  window.__veoErrSeq = window.__veoErrSeq || 0;
+  const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const tileText = el => {
+    let n = el, best = '';
+    for (let i = 0; i < 5 && n; i++, n = n.parentElement) {
+      const t = (n.innerText || '').trim();
+      if (t.length > 900) break;
+      if (t.length >= 15) best = t;
+    }
+    return best;
+  };
+  const before = (el, max) => {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    w.currentNode = el;
+    let out = '';
+    while (out.length < max && w.previousNode()) {
+      const p = w.currentNode.parentElement;
+      if (p && (p.tagName === 'SCRIPT' || p.tagName === 'STYLE')) continue;
+      out = w.currentNode.textContent + ' ' + out;
+    }
+    return out.slice(-max);
+  };
+  const videos = [];
+  document.querySelectorAll('video').forEach(v => {
+    let src = v.currentSrc || v.src || '';
+    if (!src) { const s = v.querySelector('source'); if (s) src = s.src || ''; }
+    if (src) videos.push({src, text: tileText(v), before: before(v, 900)});
+  });
+  const errors = [];
+  if (errWords.length) {
+    for (const n of document.querySelectorAll('div, span, p')) {
+      if (n.children.length > 3 || !vis(n)) continue;
+      const t = (n.innerText || '').trim();
+      if (!t || t.length > 400) continue;
+      const low = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+      if (!errWords.some(w => low.includes(w))) continue;
+      if (Array.from(n.children).some(c => (c.innerText || '').trim() === t)) continue;  // lấy phần tử trong cùng
+      if (!n.dataset.veoErr) n.dataset.veoErr = String(++window.__veoErrSeq);
+      errors.push({id: n.dataset.veoErr, text: t, ctx: tileText(n), before: before(n, 900)});
+      if (errors.length > 60) break;
+    }
+  }
+  return {videos, errors, url: location.href};
+}
+"""
+
+_FETCH_BLOB_JS = r"""
+async (src) => {
+  const r = await fetch(src);
+  const b = new Uint8Array(await r.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+  return btoa(s);
+}
+"""
+
+
+class FlowSession:
+    """Một kết nối duy nhất tới trình duyệt Flow, dùng chung cho cả ứng dụng."""
+
+    def __init__(self):
+        self.w = _Worker()
+        self.pw = None
+        self.browser = None
+        self.page = None
+        self.s: Settings | None = None
+        self.sel = load_selectors()
+        self.ops: list[dict] = []          # video đang chờ
+        self.captured: list[dict] = []     # phản hồi mạng đã bắt
+        self.first_seen: dict[str, float] = {}
+        self.claimed: set[str] = set()
+        self.used_errors: set[str] = set()
+        self.bad_urls: set[str] = set()
+        self.history: list[dict] = []      # mọi cảnh đã gửi (kể cả đã xong) để biết video/lỗi là của ai
+        self.url_fail: dict[str, int] = {}
+        self._ids = itertools.count(1)
+
+    # ----- kết nối (chạy trên luồng worker) -----
+    def _connect(self):
+        if self.browser is not None:
+            try:
+                if self.browser.is_connected() and self.page and not self.page.is_closed():
+                    return
+            except Exception:
+                pass
+        from playwright.sync_api import sync_playwright
+        if self.pw is None:
+            self.pw = sync_playwright().start()
+        launch_browser(self.s)
+        port = int(self.s.flow_port or 9333)
+        self.browser = self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=30000)
+        ctx = self.browser.contexts[0] if self.browser.contexts else self.browser.new_context()
+        try:
+            ctx.add_init_script(_CAPTURE_JS)
+        except Exception:
+            pass
+        url = self.s.flow_url or DEFAULT_FLOW_URL
+        host = re.sub(r"^https?://", "", url).split("/")[0]
+        pages = [p for p in ctx.pages if host in p.url or "flow" in p.url]
+        proj = [p for p in pages if "/project" in p.url]
+        self.page = (proj or pages or [None])[0]
+        if self.page is None:
+            self.page = ctx.new_page()
+            self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        elif not any(h in self.page.url for h in self.sel["login_hosts"]):
+            # tải lại 1 lần để bắt được cả danh sách video cũ (tránh nhận nhầm video cũ cùng prompt)
+            try:
+                self.page.reload(wait_until="domcontentloaded", timeout=60000)
+            except Exception:
+                pass
+        self.page.wait_for_timeout(3000)
+        self.page.evaluate(_CAPTURE_JS)
+
+    def _check_login(self):
+        u = self.page.url
+        if any(h in u for h in self.sel["login_hosts"]):
+            raise NonRetryableError("Chưa đăng nhập Google trong trình duyệt Flow. Đăng nhập tài khoản Ultra/Pro "
+                                    "của bạn trong cửa sổ Chrome vừa mở, mở 1 project Flow, rồi bấm BẮT ĐẦU lại.")
+
+    def _ignored(self, el) -> bool:
+        try:
+            return bool(el.evaluate("(e, sels) => sels.some(s => { try { return !!e.closest(s); } catch (x) { return false; } })",
+                                    self.sel.get("ignore_inside", [])))
+        except Exception:
+            return False
+
+    def _first_visible(self, key: str, timeout: float = 0):
+        end = time.time() + timeout
+        while True:
+            for css in self.sel[key]:
+                try:
+                    loc = self.page.locator(css)
+                    for i in range(min(loc.count(), 12)):
+                        el = loc.nth(i)
+                        if el.is_visible() and not self._ignored(el):
+                            return el
+                except Exception:
+                    continue
+            if time.time() >= end:
+                return None
+            self.page.wait_for_timeout(500)
+
+    def _ensure_project(self):
+        self._check_login()
+        box = self._first_visible("prompt_box", 8)
+        if box:
+            return box
+        btn = self._first_visible("new_project_button", 3)
+        if btn:
+            btn.click()
+            self.page.wait_for_timeout(4000)
+            self.page.evaluate(_CAPTURE_JS)
+            self._check_login()
+            box = self._first_visible("prompt_box", 20)
+            if box:
+                return box
+        raise NonRetryableError(
+            "Không thấy ô nhập prompt trên Flow. Hãy mở (hoặc tạo) 1 project trong cửa sổ Flow rồi bấm BẮT ĐẦU lại. "
+            "Nếu đã mở project mà vẫn báo lỗi này thì Flow đã đổi giao diện: bấm '🔍 Ghi lại trang Flow' và gửi thư mục "
+            "đó để sửa.")
+
+    def _video_srcs(self) -> set[str]:
+        try:
+            return {v["src"] for v in self.page.evaluate(_SCAN_JS, [])["videos"]}
+        except Exception:
+            return set()
+
+    def _upload_image(self, path: str):
+        page = self.page
+        inp = None
+        for css in self.sel["file_input"]:
+            loc = page.locator(css)
+            ok = [loc.nth(i) for i in range(loc.count()) if not self._ignored(loc.nth(i))]
+            if ok:
+                inp = ok[-1]
+                break
+        if inp is None:  # thử mở khung thêm ảnh
+            for key in ("add_image_button", "upload_button"):
+                b = self._first_visible(key, 2)
+                if b:
+                    try:
+                        with page.expect_file_chooser(timeout=4000) as fc:
+                            b.click()
+                        fc.value.set_files(path)
+                        inp = True
+                        break
+                    except Exception:
+                        page.wait_for_timeout(800)
+                        up = self._first_visible("upload_button", 2)  # menu "+" → "Tải lên"
+                        if up:
+                            try:
+                                with page.expect_file_chooser(timeout=4000) as fc:
+                                    up.click()
+                                fc.value.set_files(path)
+                                inp = True
+                                break
+                            except Exception:
+                                pass
+                        for css in self.sel["file_input"]:
+                            loc = page.locator(css)
+                            ok = [loc.nth(i) for i in range(loc.count()) if not self._ignored(loc.nth(i))]
+                            if ok:
+                                inp = ok[-1]
+                                break
+                        if inp is not None:
+                            break
+        if inp is None:
+            raise NonRetryableError(
+                "Không tìm thấy chỗ tải ảnh lên Flow. Trên Flow hãy chuyển sang chế độ 'Frames to Video' (Ảnh thành video) "
+                "rồi bấm BẮT ĐẦU lại. Vẫn lỗi thì bấm '🔍 Ghi lại trang Flow' và gửi để sửa.")
+        if inp is not True:
+            inp.set_input_files(path)
+        page.wait_for_timeout(1500)
+        b = self._first_visible("after_upload_buttons", 6)
+        if b:
+            b.click()
+        page.wait_for_timeout(2500)
+
+    def _fill_prompt(self, box, text: str):
+        box.click()
+        try:
+            box.fill(text)
+        except Exception:
+            self.page.keyboard.press("Control+A")
+            self.page.keyboard.insert_text(text)
+        got = norm(box.input_value() if box.evaluate("e => 'value' in e") else box.inner_text())
+        if snippet(text[-60:], 30) not in got:
+            self.page.keyboard.press("Control+A")
+            self.page.keyboard.press("Delete")
+            self.page.keyboard.insert_text(text)
+
+    def _do_submit(self, req: VideoRequest, op: dict):
+        self._connect()
+        box = self._ensure_project()
+        self.page.evaluate(_CAPTURE_JS)
+        op["baseline"] = self._video_srcs()
+        sel = self.sel
+        pre = self.page.evaluate(_SCAN_JS, sel["error_words"] + sel["policy_words"] + sel["quota_words"])
+        op["base_errors"] = {e["id"] for e in pre["errors"]}
+        self._absorb_capture()
+        op["net_baseline"] = set().union(*[c.setdefault("ids", all_ids(c["text"])) for c in self.captured
+                                           if op["snip"] in c["norm"]]) if self.captured else set()
+        if req.image:
+            self._upload_image(req.image)
+            box = self._first_visible("prompt_box", 10) or box
+        prefix = getattr(self.s, "flow_prompt_prefix", self.sel.get("prompt_prefix", ""))
+        self._fill_prompt(box, (prefix or "") + req.prompt)
+        self.page.wait_for_timeout(400)
+        btn = self._first_visible("submit_button", 3)
+        if btn is not None:
+            try:
+                btn.click(timeout=5000)
+            except Exception:
+                box.press("Enter")
+        else:
+            box.press("Enter")
+        op["t"] = time.time()
+        self.page.wait_for_timeout(2500)
+        # Flow có hiện thông báo lỗi ngay (hết credit, quá nhiều yêu cầu…)?
+        scan = self.page.evaluate(_SCAN_JS, self.sel["quota_words"])
+        new_err = [e for e in scan["errors"] if e["id"] not in op["base_errors"]]
+        if new_err:
+            msg = new_err[0]["text"][:200]
+            raise RuntimeError(f"Flow báo: {msg} (429 quá nhiều yêu cầu / hết lượt, thử lại sau)")
+        self.ops.append(op)
+        self.history = (self.history + [op])[-300:]
+        return op
+
+    def _absorb_capture(self):
+        try:
+            cap = self.page.evaluate("() => (window.__veoCap || []).splice(0)")
+        except Exception:
+            cap = []
+        now = time.time()
+        for c in cap:
+            c["t"] = c.get("t", now * 1000) / 1000.0
+            c["norm"] = norm(unescape_text(c["text"]))
+            self.captured.append(c)
+        self.captured = [c for c in self.captured if now - c["t"] < 3600][-300:]
+
+    def _refresh(self):
+        """Đọc trang + phản hồi mạng, gán video/lỗi cho các cảnh đang chờ."""
+        self._connect()
+        self.page.wait_for_timeout(300)
+        self._absorb_capture()
+        now = time.time()
+        sel = self.sel
+        scan = self.page.evaluate(_SCAN_JS, sel["error_words"] + sel["policy_words"])
+        for v in scan["videos"]:
+            self.first_seen.setdefault(v["src"], now)
+        pending = [o for o in self.ops if o["state"] == "running"]
+        # 1) khớp theo prompt trong phản hồi mạng (bản ghi JSON nhỏ nhất chứa prompt + link video)
+        for o in pending:
+            for c in self.captured:
+                if c["t"] < o["t"] - 2 or o["snip"] not in c["norm"]:
+                    continue
+                for rec in find_records(c["text"], o["snip"]):
+                    if rec["ids"] and rec["ids"] <= o["net_baseline"]:
+                        continue  # bản ghi cũ (video tạo trước đó cùng prompt)
+                    urls = [u for u in rec["urls"] if u not in self.claimed and u not in self.bad_urls]
+                    if urls and self._accept(o, urls):
+                        break
+                    if rec["failed"] and rec["ids"]:
+                        o["state"] = "error"
+                        o["error"] = "Flow báo tạo video thất bại" + (
+                            " (bị bộ lọc an toàn chặn, vi phạm chính sách)" if rec["policy"] else "")
+                        break
+                if o["state"] != "running":
+                    break
+        # 2) khớp theo chữ trên trang: prompt nằm trong ô của video, hoặc là prompt gần nhất đứng trước nó
+        for v in scan["videos"]:
+            if v["src"] in self.claimed or v["src"] in self.bad_urls:
+                continue
+            o = self._owner(v)
+            if o is not None and o["state"] == "running" and v["src"] not in o["baseline"]:
+                self._accept(o, [v["src"]])
+        for e in scan["errors"]:
+            if e["id"] in self.used_errors:
+                continue
+            o = self._owner(e)
+            if o is not None and o["state"] == "running" and e["id"] not in o["base_errors"]:
+                self.used_errors.add(e["id"])
+                o["state"], o["error"] = "error", f"Flow báo: {e['text'].splitlines()[0][:200]}"
+        # 3) không khớp được theo chữ: video mới (đã hiện > 8 giây, không thuộc cảnh nào) giao cho cảnh gửi sớm nhất
+        pending = sorted([o for o in self.ops if o["state"] == "running"], key=lambda o: o["t"])
+        if pending:
+            fresh = sorted([v for v in scan["videos"] if v["src"] not in self.claimed and v["src"] not in self.bad_urls
+                            and v["src"] not in pending[0]["baseline"]
+                            and (self._owner(v) or {}).get("state") != "running"
+                            and self.first_seen.get(v["src"], now) >= pending[0]["t"] - 1
+                            and now - self.first_seen.get(v["src"], now) > 8],
+                           key=lambda v: self.first_seen[v["src"]])
+            for v in fresh:
+                waiting = [o for o in pending if o["state"] == "running"]
+                if not waiting:
+                    break
+                self._accept(waiting[0], [v["src"]])
+        # 4) chỉ còn 1 cảnh chờ và trang hiện thông báo lỗi MỚI không rõ của ai → của cảnh này
+        still = [o for o in self.ops if o["state"] == "running"]
+        if len(still) == 1 and time.time() - still[0]["t"] > 15:
+            o = still[0]
+            errs = [e for e in scan["errors"] if e["id"] not in o["base_errors"] and e["id"] not in self.used_errors
+                    and self._owner(e) in (None, o)]
+            if errs:
+                self.used_errors.add(errs[0]["id"])
+                o["state"], o["error"] = "error", f"Flow báo: {errs[0]['text'].splitlines()[0][:200]}"
+
+    def _owner(self, item: dict):
+        """Video/lỗi này thuộc cảnh nào? 1) ô của nó chứa đúng 1 prompt; 2) prompt gần nhất đứng trước nó."""
+        if not self.history:
+            return None
+        tile = norm(item.get("text") or item.get("ctx") or "")
+        hits = {o["snip"][:30] for o in self.history if o["snip"][:30] and o["snip"][:30] in tile}
+        if len(hits) == 1:
+            snip = hits.pop()
+        else:
+            b = norm(item.get("before") or "")
+            best, snip = -1, None
+            for o in self.history:
+                k = o["snip"][:30]
+                pos = b.rfind(k) if k else -1
+                if pos > best:
+                    best, snip = pos, k
+            if snip is None:
+                return None
+        same = [o for o in self.history if o["snip"][:30] == snip]
+        running = [o for o in same if o["state"] == "running"]
+        return (running or same)[-1] if (running or same) else None
+
+    def _fetch_video(self, src: str) -> bytes:
+        if src.startswith("blob:"):
+            data = base64.b64decode(self.page.evaluate(_FETCH_BLOB_JS, src))
+        else:
+            r = self.page.context.request.get(src, timeout=180000)
+            if not r.ok:
+                raise RuntimeError(f"HTTP {r.status}")
+            data = r.body()
+        return data
+
+    def _accept(self, o: dict, urls: list[str]) -> bool:
+        """Tải thử từng link: link nào đúng là video thì nhận cho cảnh này. Ảnh/thumbnail thì ghi nhớ để bỏ qua."""
+        for u in urls[:8]:
+            if u in self.claimed or u in self.bad_urls:
+                continue
+            try:
+                data = self._fetch_video(u)
+            except Exception as e:  # noqa: BLE001 - link chưa sẵn sàng: thử lại lần sau, tối đa 3 lần
+                self.url_fail[u] = self.url_fail.get(u, 0) + 1
+                if self.url_fail[u] >= 3:
+                    self.bad_urls.add(u)
+                o["last_error"] = str(e)[:200]
+                continue
+            if is_mp4(data):
+                o["data"], o["candidates"], o["state"] = data, [u], "done"
+                self.claimed.add(u)
+                return True
+            self.bad_urls.add(u)
+        return False
+
+    def _download(self, op: dict) -> bytes:
+        if op.get("data"):
+            return op.pop("data")
+        self._connect()
+        last = "không có link video"
+        for src in op.get("candidates", []):
+            try:
+                if src.startswith("blob:"):
+                    data = base64.b64decode(self.page.evaluate(_FETCH_BLOB_JS, src))
+                else:
+                    r = self.page.context.request.get(src, timeout=180000)
+                    if not r.ok:
+                        last = f"HTTP {r.status}"
+                        continue
+                    data = r.body()
+                if is_mp4(data):
+                    return data
+                last = f"file tải về không phải video ({len(data)} byte)"
+            except Exception as e:  # noqa: BLE001
+                last = str(e)[:200]
+        raise RuntimeError(f"Không tải được video từ Flow: {last}")
+
+    def _snapshot(self, folder: str) -> str:
+        """Ghi lại trang Flow để gửi cho người sửa tool khi giao diện đổi."""
+        self._connect()
+        d = Path(folder) / f"_flow_debug_{time.strftime('%Y%m%d_%H%M%S')}"
+        d.mkdir(parents=True, exist_ok=True)
+        page = self.page
+        page.screenshot(path=str(d / "man_hinh.png"), full_page=False)
+        info = page.evaluate(r"""() => {
+          const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+          const pick = (sel) => Array.from(document.querySelectorAll(sel)).filter(vis).slice(0, 120).map(e => ({
+            tag: e.tagName.toLowerCase(), text: (e.innerText || '').trim().slice(0, 80),
+            aria: e.getAttribute('aria-label'), type: e.getAttribute('type'), role: e.getAttribute('role'),
+            placeholder: e.getAttribute('placeholder'), cls: (e.className && e.className.baseVal === undefined ? e.className : '').slice(0, 80)}));
+          return {url: location.href, title: document.title,
+                  buttons: pick('button, [role=button], a[href]'),
+                  inputs: pick('textarea, input, [contenteditable=true], [role=textbox]'),
+                  files: Array.from(document.querySelectorAll('input[type=file]')).length,
+                  videos: Array.from(document.querySelectorAll('video')).map(v => (v.currentSrc || v.src || '').slice(0, 200)),
+                  images: document.querySelectorAll('img').length,
+                  page_text_end: (document.body.innerText || '').slice(-3000)};
+        }""")
+        nets = [{"url": c.get("url", "")[:200], "video_links": extract_video_urls(c["text"])[:5],
+                 "dau": c["text"][:300]}
+                for c in self.captured[-40:]]
+        info["network"] = nets
+        info["ops"] = [{k: (list(v) if isinstance(v, set) else v) for k, v in o.items() if k not in ("baseline", "data")}
+                       for o in self.history[-10:]]
+        info["link_khong_phai_video"] = list(self.bad_urls)[:20]
+        (d / "thong_tin.json").write_text(json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        return str(d)
+
+    # ----- API cho các luồng khác -----
+    def submit(self, req: VideoRequest) -> dict:
+        op = {"id": next(self._ids), "prompt": req.prompt, "snip": snippet(req.prompt), "state": "running",
+              "t": time.time(), "baseline": set(), "candidates": [],
+              "base_errors": set(), "net_baseline": set()}
+        return self.w.call(self._do_submit, req, op, timeout=300)
+
+    def refresh(self):
+        return self.w.call(self._refresh, timeout=120)
+
+    def download(self, op) -> bytes:
+        return self.w.call(self._download, op, timeout=400)
+
+    def snapshot(self, folder: str) -> str:
+        return self.w.call(self._snapshot, folder, timeout=120)
+
+    def forget(self, op):
+        try:
+            self.ops.remove(op)
+        except ValueError:
+            pass
+
+
+_session: FlowSession | None = None
+_session_lock = threading.Lock()
+
+
+def get_session(s: Settings) -> FlowSession:
+    global _session
+    with _session_lock:
+        if _session is None:
+            _session = FlowSession()
+        _session.s = s
+        _session.sel = load_selectors()
+        return _session
+
+
+class FlowClient:
+    """Cùng giao diện với VeoClient (submit/done/poll/result) để dùng lại toàn bộ hàng đợi, thử lại, đặt tên file."""
+
+    def __init__(self, s: Settings):
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            raise NonRetryableError("Thiếu thư viện playwright. Tắt tool rồi bấm đúp run_dev.bat để cài tự động.")
+        self.s = s
+        self.sess = get_session(s)
+
+    def submit(self, req: VideoRequest):
+        if req.last_frame or req.references:
+            raise NonRetryableError("Chế độ Flow hiện mới hỗ trợ Text to Video và Image to Video. "
+                                    "Start-End và Nhân vật hãy dùng nguồn Google Cloud API.")
+        return self.sess.submit(req)
+
+    @staticmethod
+    def done(op) -> bool:
+        return op["state"] != "running"
+
+    def poll(self, op):
+        self.sess.refresh()
+        return op
+
+    def abandon(self, op):
+        self.sess.forget(op)
+
+    def result(self, op) -> bytes:
+        try:
+            if op["state"] == "error":
+                msg = op.get("error") or "Flow báo lỗi"
+                if is_policy_error(norm(msg)) or "chinh sach" in norm(msg) or "vi pham" in norm(msg):
+                    raise BlockedError(msg)
+                raise RuntimeError(msg)
+            return self.sess.download(op)
+        finally:
+            self.sess.forget(op)
+
+
+def open_flow_browser(s: Settings) -> str:
+    """Nút '🌐 MỞ FLOW': chỉ mở Chrome thường (chưa điều khiển) để bạn đăng nhập thoải mái."""
+    return launch_browser(s, s.flow_url or DEFAULT_FLOW_URL)
+
+
+def snapshot_flow(s: Settings, folder: str) -> str:
+    return get_session(s).snapshot(folder)

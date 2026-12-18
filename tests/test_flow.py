@@ -1,0 +1,114 @@
+"""Kiểm thử chế độ Flow với trang Flow GIẢ + Chrome chạy ngầm (không cần tài khoản Google).
+Bỏ qua nếu máy không có playwright hoặc Chrome."""
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("APPDATA", tempfile.mkdtemp())
+os.environ["VEO_FLOW_HEADLESS"] = "1"
+
+pw = pytest.importorskip("playwright")
+from veo_tool import flow_client as fc  # noqa: E402
+from veo_tool.config import Settings  # noqa: E402
+from veo_tool.jobs import DONE, FAILED, Runner, build_jobs  # noqa: E402
+from veo_tool.veo_client import make_client  # noqa: E402
+
+if not fc.find_browser():
+    pytest.skip("không có Chrome", allow_module_level=True)
+
+from tests import fake_flow_server as srv_mod  # noqa: E402
+
+
+def test_pure_helpers():
+    assert fc.norm("Cô gái  ĐANG chạy") == "co gai dang chay"
+    t = '{"a":"https:\\/\\/storage.googleapis.com\\/x\\/v.mp4?sig\\u003d1","b":"https://x.com/t.jpg"}'
+    assert fc.extract_video_urls(t) == ["https://storage.googleapis.com/x/v.mp4?sig=1"]
+    u = fc.extract_video_urls('["https://lh3.googleusercontent.com/abc=m22","https://fonts.gstatic.com/x"]')
+    assert u == ["https://lh3.googleusercontent.com/abc=m22"]
+    recs = fc.find_records('{"items":[{"id":"media_aaaaaaaaaaaaaaaaaa","prompt":"a cat","u":"https://h/v.mp4"},'
+                           '{"id":"media_bbbbbbbbbbbbbbbbbb","prompt":"a dog","u":"https://h/w.mp4"}]}', "a dog")
+    assert len(recs) == 1 and recs[0]["urls"] == ["https://h/w.mp4"] and "media_bbbbbbbbbbbbbbbbbb" in recs[0]["ids"]
+    sel = fc.DEFAULT_SELECTORS
+    assert fc.classify_failure("This might violate our policies", sel) == "policy"
+    assert fc.classify_failure("Bạn đã hết credit", sel) == "quota"
+
+
+def _run(mode, prompts, parallel, tmp_path, port, image=False):
+    os.environ["APPDATA"] = str(tmp_path / "appdata")  # hồ sơ Chrome riêng cho từng bài
+    server = srv_mod.start()
+    path = "agent/project/abc" if mode.startswith("agent") else "fx/tools/flow/project/abc"
+    url = f"http://127.0.0.1:{server.server_address[1]}/{path}?mode={mode}"
+    s = Settings(video_source="flow", flow_url=url, flow_parallel=parallel, flow_port=port,
+                 output_dir=str(tmp_path), poll_seconds=1, max_retries=1, skip_existing=False)
+    fc._session = None
+    images = None
+    if image:
+        from PIL import Image
+        images = []
+        for i in range(len(prompts)):
+            p = tmp_path / f"img{i}.png"
+            Image.new("RGB", (160, 90), (i * 40, 100, 200)).save(p)
+            images.append(str(p))
+    jobs = build_jobs("image" if image else "text", prompts, s, images=images)
+    done = []
+    r = Runner(make_client, s, lambda j: None, lambda: done.append(1))
+    r.start(jobs, s)
+    t0 = time.time()
+    while not done and time.time() - t0 < 180:
+        time.sleep(0.5)
+    server.shutdown()
+    import subprocess
+    subprocess.run(["pkill", "-f", f"remote-debugging-port={port}"], check=False)
+    return jobs, server
+
+
+def _check(jobs):
+    for j in jobs:
+        if "BLOCK" in j.prompt:
+            assert j.status == FAILED, j.message
+            continue
+        assert j.status == DONE, f"{j.prompt}: {j.message}"
+        assert Path(j.output).read_bytes() == srv_mod.video_for(j.prompt), f"sai video cho {j.prompt}"
+
+
+PROMPTS = ["a red fox runs in snow", "SLOW a cat sleeps on a sofa", "a boat on a calm lake at dawn",
+           "BLOCK something bad", "children play football in a park"]
+
+
+@pytest.mark.parametrize("mode,parallel", [("both", 3), ("net", 2), ("dom", 2), ("notext", 1)])
+def test_flow_modes(tmp_path, mode, parallel):
+    port = {"both": 9411, "net": 9412, "dom": 9413, "notext": 9414}[mode]
+    prompts = PROMPTS if mode != "notext" else [p for p in PROMPTS if "BLOCK" not in p][:3]
+    jobs, _ = _run(mode, prompts, parallel, tmp_path, port)
+    _check(jobs)
+
+
+@pytest.mark.parametrize("parallel", [1, 2])
+def test_flow_agent_ui(tmp_path, parallel):
+    """Giao diện Flow 12/2026 (khung trò chuyện, có tiện ích AITOPIA chèn ô giả)."""
+    prompts = ["a red fox runs in snow", "a boat on a calm lake at dawn", "BLOCK something bad",
+               "children play football in a park"]
+    jobs, _ = _run("agent", prompts, parallel, tmp_path, 9420 + parallel)
+    _check(jobs)
+    sent = [u["sent"] for u in srv_mod.UPLOADS if "sent" in u and u.get("prompt") in prompts]
+    assert sent and all(x.startswith("Create exactly 1 video") for x in sent), sent
+    assert not any(srv_mod.WRONG_CLICKS), "đã bấm nhầm nút của tiện ích AITOPIA"
+
+
+def test_flow_agent_image(tmp_path):
+    jobs, _ = _run("agent", ["a dog jumps high", "a bird flies away"], 1, tmp_path, 9425, image=True)
+    _check(jobs)
+    frames = [u.get("frame", "") for u in srv_mod.UPLOADS if u.get("prompt") in ("a dog jumps high", "a bird flies away")]
+    assert len(frames) == 2 and all(f.startswith(("001_start", "002_start")) for f in frames), frames
+
+
+def test_flow_image(tmp_path):
+    jobs, _ = _run("both", ["a dog jumps", "a bird flies"], 1, tmp_path, 9415, image=True)
+    _check(jobs)
+    frames = [u.get("frame", "") for u in srv_mod.UPLOADS if u.get("prompt") in ("a dog jumps", "a bird flies")]
+    assert all(f.startswith("frame:") for f in frames) and len(frames) == 2

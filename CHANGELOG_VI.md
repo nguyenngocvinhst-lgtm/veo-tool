@@ -1,0 +1,105 @@
+# Thay đổi
+
+## v1.0.0 (cài đặt 1 lần + nút Cập nhật, 12/2026)
+- **`CAI_DAT.bat`**: bấm đúp 1 lần là cài xong. Tự cài Python 3.12 nếu máy chưa có (không cần Admin), cài thư viện, tạo biểu tượng **Veo Tool** ngoài Desktop + Start Menu (có mục Gỡ cài đặt). Tool nằm ở `%LOCALAPPDATA%\VeoTool\app`.
+- Nút **⬆ CẬP NHẬT** (góc trên bên phải): kiểm tra bản mới trên GitHub, tải về, kiểm tra file, tự đóng tool, thay mã, cài thêm thư viện nếu bản mới cần, rồi tự mở lại. Lỗi thì tự trả lại bản cũ.
+- Mở tool là tự kiểm tra bản mới (nền, không làm phiền); có bản mới thì nút đổi thành **⬆ CÓ BẢN MỚI**. Có thể chọn "Bỏ qua bản này".
+- **📦 Cập nhật từ file zip** khi không có mạng.
+- Cài đặt, key, hồ sơ Chrome Flow (`%APPDATA%\VeoTool`) giữ nguyên qua mọi lần cập nhật.
+- Biểu tượng riêng cho tool. Thêm 7 bài kiểm thử cập nhật (tổng 41 bài đều qua). Tính năng tạo video, Flow, Prompt AI, Vbee… không đổi.
+
+## v0.9.3 (kiểm tra toàn bộ lần cuối, 12/2026)
+- **Sửa báo lỗi nhầm:** khi key Gemini miễn phí chỉ HẾT LƯỢT tạm thời (lỗi 429), Google kèm câu "check your plan and billing details" nên bản cũ tưởng là "cần bật thanh toán" và khuyên tạo key mới. Nay báo đúng là hết lượt, và **tự chuyển sang model Flash miễn phí khác** (mỗi model có lượt riêng) trước khi chờ thử lại.
+- Thêm gemini-3.6-flash vào danh sách model miễn phí dự phòng.
+- **Tab Tạo ảnh dùng được Gemini API key** (trước đây bắt buộc Project ID Google Cloud). Lưu ý: tạo ảnh qua API không có gói miễn phí, key cần bật thanh toán; nếu chưa bật, tool báo rõ bằng tiếng Việt và không thử lại vô ích.
+- Thêm 3 bài kiểm thử (tổng 34 bài đều qua). Các phần khác (video API, Google Flow, Vbee, Thuyết minh, Nối video) đã chạy thử lại, không thay đổi.
+
+## v0.9.2 (sửa lỗi 403 "cần bật thanh toán" khi bấm TẠO PROMPT, 12/2026)
+- **Nguyên nhân:** Tạo Prompt / Viết AI trước đây gọi Gemini qua Google Cloud (Vertex AI). Vertex luôn đòi bật thanh toán, nên project chưa gắn thẻ sẽ báo `403 PERMISSION_DENIED ... requires billing`.
+- **Mới:** ô **Gemini API key (MIỄN PHÍ)** trong ⚙ Cài đặt. Lấy key ở https://aistudio.google.com/apikey (không cần thẻ). Có key thì Tạo Prompt / Viết AI dùng key này, **không cần Project ID** nữa.
+- Model mặc định đổi sang **gemini-3.1-flash-lite** (có gói miễn phí). Dùng key miễn phí mà chọn model Pro/ảnh thì tool tự đổi sang Flash-Lite.
+- Gặp lỗi 403 "cần thanh toán" hoặc model không có lượt miễn phí → **tự thử lần lượt các model Flash miễn phí** (3.1 Flash-Lite → 3.5 Flash → 3 Flash preview → 3.5 Flash-Lite).
+- Thông báo lỗi Gemini bằng **tiếng Việt dễ hiểu** (thiếu thanh toán, key sai, hết lượt miễn phí, chặn theo khu vực…), có nút **Mở trang lấy key** và **Mở Cài đặt để dán key**.
+- Nút KIỂM TRA KẾT NỐI thử luôn key Gemini miễn phí (chỉ có key, không có Google Cloud cũng kiểm tra được).
+- Không thay đổi phần tạo video (API / Google Flow).
+
+## v0.9.1 (sửa chế độ Flow theo giao diện Flow mới, 12/2026)
+- Flow mới (flow.google.com) nhập lệnh qua **khung trò chuyện bên phải "Bạn muốn tạo gì?"**. Tool nay tìm đúng ô này và nút **Bắt đầu tạo** (mũi tên →).
+- **Bỏ qua ô/nút do tiện ích trình duyệt chèn vào** (AITOPIA và các trợ lý AI tương tự), không gõ nhầm vào đó nữa.
+- Mỗi prompt được thêm câu dặn *"Create exactly 1 video (not an image)…"* để Flow tạo VIDEO, không tạo ảnh, không hỏi lại. Sửa hoặc xóa câu này trong ⚙ Cài đặt → Google Flow.
+- Image to Video: bấm nút **+** cạnh ô nhập → **Tải lên** để gắn ảnh.
+- Mỗi video tìm được đều **tải thử và kiểm tra đúng là file video** rồi mới nhận (không nhận nhầm ảnh/thumbnail).
+- Biết video/thông báo lỗi là của cảnh nào nhờ prompt ở bong bóng chat ngay trước nó; thông báo lỗi cũ không bị gán nhầm cho cảnh sau.
+- **Thư mục đã có video trùng tên**: tool hỏi *Bỏ qua cảnh đã có* hay *Tạo mới (ghi đè)*, không còn lặng lẽ "Bỏ qua" cả loạt.
+- 🔍 Ghi lại trang Flow ghi thêm chữ cuối trang và các link đã thử, để sửa nhanh hơn.
+- Địa chỉ Flow mặc định đổi sang https://flow.google.com/ (địa chỉ cũ vẫn tự chuyển).
+
+## v0.9 (tạo video qua Google Flow bằng tài khoản Pro/Ultra của bạn)
+- **Nguồn tạo video** mới: **🌐 Google Flow**. Tool điều khiển trang Flow trong Chrome (hồ sơ riêng, bạn tự đăng nhập 1 lần), dán từng prompt, bấm Tạo, chờ xong rồi tải video về thư mục lưu, đặt tên Scene_001.mp4… như cũ. Không trả tiền theo giây, chỉ trừ credit Flow trong gói.
+- Làm được **Text to Video** và **Image to Video** (Flow ở chế độ Frames to Video). Start-End và Nhân vật vẫn dùng Google Cloud API.
+- Nút **🌐 MỞ FLOW / ĐĂNG NHẬP** và **🔍 Ghi lại trang Flow** (chụp màn hình + thông tin trang để sửa nhanh khi Flow đổi giao diện).
+- Gửi 1–4 video cùng lúc lên Flow (mặc định 1), giãn cách 6 giây giữa các lần gửi. Tự thử lại khi lỗi, nhận diện video bị chặn, không nhận nhầm video cũ cùng prompt.
+- Cách tìm ô prompt / nút Tạo nằm trong `%APPDATA%\VeoTool\flow_selectors.json`, sửa được mà không cần bản mới.
+- ⚙ Cài đặt: mục Google Flow (địa chỉ Flow, số video cùng lúc, đường dẫn Chrome, cổng điều khiển).
+- Mọi tính năng cũ (API, Prompt AI, Viết AI, Tạo ảnh, Thuyết minh, Nối video) giữ nguyên.
+- Thêm 6 bài kiểm thử chạy với trang Flow giả lập (tổng 22 bài đều qua).
+
+## v0.8.2 (sửa lỗi Vbee 400 "voiceOwnership is required")
+- Tải danh sách giọng gửi đúng tham số Vbee yêu cầu (voiceOwnership, languageCode). Lấy cả giọng Vbee và giọng riêng của bạn.
+- Đọc đúng thông báo lỗi kiểu mới của Vbee.
+
+## v0.8.1 (sửa lỗi Vbee 401)
+- Tự bỏ chữ "Bearer", dấu cách, xuống dòng lẫn vào Token khi copy.
+- Báo rõ khi ô Token đang là App ID hoặc Token bị copy thiếu (token đúng bắt đầu bằng eyJ…).
+- Kiểm tra kết nối thử Token với cả máy chủ đọc giọng (không trừ điểm), gửi App ID theo mọi cách tài liệu Vbee ghi.
+- Cài đặt có hướng dẫn chỗ lấy Token.
+
+## v0.8 (giọng đọc Vbee)
+- Tab **🎙️ Thuyết minh** có thêm **Nguồn giọng: Vbee (giọng Việt)** bên cạnh Google Chirp 3 HD.
+- Nút **🔄 Tải giọng Vbee**: lấy toàn bộ giọng tiếng Việt tài khoản của bạn được dùng (giọng Vbee, cộng đồng, giọng riêng), lưu lại cho lần sau. Có thể dán thẳng mã giọng.
+- Đọc theo .srt hoặc dán chữ như cũ, đặt đúng mốc thời gian, tự ghép vào video + phụ đề. Tốc độ Vbee 0.25–1.9×.
+- Câu ngắn dùng Realtime API (nhanh); câu > 300 ký tự tự cắt ở dấu câu; giọng không có realtime tự chuyển Batch API và chờ link âm thanh (link Vbee hết hạn sau 3 phút nên tải ngay).
+- Tự chờ và thử lại khi Vbee báo quá nhiều yêu cầu (429) hoặc lỗi máy chủ; lỗi sai Token / hết credit / sai mã giọng có ghi cách sửa.
+- **⚙ Cài đặt**: thêm mục App ID, Token (ẩn ký tự, có nút Hiện), Webhook URL (không bắt buộc).
+- **🔌 Kiểm tra kết nối** có thêm dòng **Giọng Vbee** (chỉ đọc danh sách giọng, không trừ ký tự).
+- Thêm kiểm thử giả lập cho Vbee (15 bài kiểm thử đều qua).
+
+## v0.7 (bản chạy thật + phản biện lần 2)
+Lỗi nghiêm trọng khi chạy thật (bản giả lập không lộ ra):
+1. **Gemini 2.5 đã bị Google ngừng (20/10/2026)** → Prompt AI / Viết AI sẽ lỗi. Đổi mặc định sang `gemini-3.5-flash-lite`, có danh sách dự phòng và **tự chuyển model** khi Google báo model không tồn tại.
+2. **Imagen 4 đã bị Google ngừng (30/06/2026)** → tab Tạo ảnh sẽ lỗi. Chuyển sang model ảnh Gemini (Nano Banana 2 Lite / 2 / Pro).
+Bổ sung để chạy thật an toàn:
+3. Nút **🔌 KIỂM TRA KẾT NỐI** trong Cài đặt: thử key với Veo, Gemini, tạo ảnh, giọng đọc. Không tạo video, gần như miễn phí. Mỗi lỗi có ghi cách sửa (chưa bật API, thiếu quyền, key hỏng, chưa bật thanh toán…).
+4. Lỗi Veo không thử lại được giờ có gợi ý cách sửa (vd 1080p/ảnh nhân vật thường cần 8 giây).
+5. `run_dev.bat` tự kiểm tra Python, tự tạo môi trường riêng (.venv), chạy được khi bấm đúp từ bất kỳ đâu.
+6. Giao diện vừa màn hình laptop 1366×768 (trước đây cần ~1600px).
+7. README có mục **CHẠY THẬT TỪNG BƯỚC** + khuyên đặt ngân sách cảnh báo trên Google Cloud.
+
+## v0.6 (thuyết minh giọng AI)
+- Tab **🎙️ Thuyết minh**: đọc lời thuyết minh bằng giọng Google Chirp 3 HD (tiếng Việt / English, 14 giọng nữ, 16 giọng nam), chỉnh tốc độ, nghe thử.
+- Đọc theo file .srt (Prompt AI tự tạo Narration.srt) hoặc dán chữ mỗi dòng một cảnh. Mỗi câu đặt đúng mốc thời gian; câu dài hơn cảnh tự đọc nhanh hơn (tối đa 1.35×).
+- Tự ghép vào video: giữ tiếng gốc nhỏ lại (chỉnh 0–100%), gắn phụ đề tùy chọn → file *_thuyetminh.mp4.
+- Nối video xong, tool hỏi có thêm thuyết minh không và tự điền sẵn video + file .srt.
+- Chi phí: miễn phí 1 triệu ký tự/tháng (gói 90 cảnh của bạn ≈ 9.000 ký tự), sau đó ≈ $30 / 1 triệu ký tự.
+
+## v0.5 (bộ công cụ AI theo kiểu vantheweb.com)
+- Tab **✍️ Viết AI** (Gemini), 8 công cụ: SEO YouTube (tiêu đề, mô tả, tag, chương), kịch bản YouTube, ý tưởng video theo ngách, bài chuẩn SEO website, bài mạng xã hội, bài affiliate/review, prompt ảnh bán hàng, dịch/viết lại prompt sang tiếng Anh. Kết quả 1 nút chuyển sang Prompt AI, Text to Video hoặc Tạo ảnh; sao chép / lưu .md.
+- Tab **🎨 Tạo ảnh** (Imagen 4 Fast/Standard/Ultra ≈ $0.02/0.04/0.06 mỗi ảnh): tạo ảnh hàng loạt, chế độ thumbnail YouTube, tỷ lệ 16:9/9:16/1:1/4:3/3:4, ước tính chi phí. 1 nút **CHUYỂN SANG IMAGE TO VIDEO** hoặc đưa ảnh vào bảng nhân vật.
+- Tab gọn hơn, không còn bị tràn.
+
+## v0.4 (sửa lỗi sau rà soát)
+1. **Không còn bị tính tiền 2 lần:** trước đây mất mạng khi đang chờ video thì tool gửi lại yêu cầu mới (Google tính phí 2 lần). Nay chỉ hỏi lại trạng thái của video đã gửi.
+2. **Nút Dừng an toàn hơn:** bấm Dừng thì không gửi thêm video mới, nhưng các video đã gửi (đã trả tiền) vẫn được chờ và tải về. Bấm lần 2 ("Hủy hẳn") mới bỏ.
+3. Sửa lỗi: bấm Dừng trong lúc các luồng đang xếp hàng gửi vẫn gửi thêm video.
+4. Chỉ thử lại với lỗi tạm thời (429 quá hạn mức, lỗi máy chủ, mạng). Lỗi sai tham số, sai quyền, prompt bị chặn thì báo ngay, không phí thời gian.
+5. Giãn cách 2 giây giữa các lần gửi và chờ tăng dần khi gặp 429 để 5 luồng không bị Google chặn.
+6. Ghi file video an toàn (.part rồi mới đổi tên): tắt máy giữa chừng không để lại file hỏng bị "Bỏ qua" lần sau. File rỗng sẽ được tạo lại.
+7. Cài đặt được chụp lại khi bấm Bắt đầu: đổi tùy chọn lúc đang chạy không làm sai các cảnh còn lại.
+8. Một cảnh lỗi bất ngờ không còn làm treo cả hàng đợi / nút Bắt đầu.
+9. **Nối cảnh** lấy đúng khung hình cuối (trước đây có thể lấy nhầm khung đầu).
+10. Ảnh đầu vào: tự xoay theo EXIF (ảnh điện thoại), nền trong suốt thành nền trắng, thu nhỏ ảnh quá lớn, tránh trùng tên ảnh khi chạy song song.
+11. **Nối video:** chạy nền (không bị "Not Responding"), tự chuẩn hóa khi trộn clip 16:9/9:16 hoặc có/không tiếng, chạy được với đường dẫn tiếng Việt, có dấu nháy, dấu cách trên Windows.
+12. Sửa lỗi đọc thông báo ffmpeg trên Windows tiếng Việt (UnicodeDecodeError).
+13. Tạo Prompt AI: tự thử lại khi Gemini lỗi tạm thời, tự hỏi lại khi Gemini trả thiếu cảnh, đọc JSON chắc chắn hơn.
+14. Ước tính chi phí tính đúng khi tắt âm thanh (rẻ hơn) và chế độ nhân vật (luôn 8 giây). Hỏi xác nhận khi thoát lúc đang tạo video.
+- Thêm bộ kiểm thử tự động `tests/` (chạy giả lập, không tốn tiền): `python -m pytest tests`.

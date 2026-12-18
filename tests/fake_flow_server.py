@@ -1,0 +1,183 @@
+"""Trang Flow GIẢ để kiểm thử chế độ Flow (không cần tài khoản Google).
+
+Chế độ qua ?mode=: both (mặc định) | net (chỉ trả link qua mạng) | dom (chỉ hiện video trên trang)
+| notext (ô video không ghi prompt, không có mạng)
+"""
+import hashlib
+import json
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PAGE = r"""<!doctype html><html><body>
+<div id=grid></div>
+<input type=file id=f style="display:none">
+<div id=frame></div>
+<textarea id=p placeholder="Describe your video"></textarea>
+<button aria-label="Create" id=go><i>arrow_forward</i></button>
+<script>
+const mode = new URLSearchParams(location.search).get('mode') || 'both';
+let n = 0;
+fetch('/api/list').then(r => r.json());   // danh sách cũ của project
+document.getElementById('f').addEventListener('change', e => {
+  document.getElementById('frame').innerText = 'frame:' + e.target.files[0].name;
+});
+document.getElementById('go').onclick = () => {
+  const raw = document.getElementById('p').value;
+  const prompt = raw.includes('exactly: ') ? raw.split('exactly: ').pop() : raw;
+  const frame = document.getElementById('frame').innerText;
+  document.getElementById('p').value = '';
+  document.getElementById('frame').innerText = '';
+  const id = 'media_' + Math.random().toString(36).slice(2) + '_xxxxxxxxxxxxxxxx';
+  const tile = document.createElement('div');
+  tile.innerHTML = '<span>Generating 10%</span>' + (mode === 'notext' ? '' : '<p class=pt></p>');
+  if (mode !== 'notext') tile.querySelector('.pt').innerText = prompt;
+  document.getElementById('grid').prepend(tile);
+  const delay = prompt.includes('SLOW') ? 6000 : 2500 + (n++ % 2) * 500;
+  setTimeout(async () => {
+    fetch('/api/generate', {method: 'POST', body: JSON.stringify({prompt, id, frame})});
+    if (prompt.includes('BLOCK')) {
+      tile.querySelector('span').innerText = 'Failed: this might violate our policies';
+      return;
+    }
+    const r = await fetch('/api/status?id=' + id + '&prompt=' + encodeURIComponent(prompt) + '&mode=' + mode);
+    await r.text();
+    fetch('/api/list');  // Flow thật hay tải lại danh sách: có cả video CŨ cùng prompt
+    tile.querySelector('span').innerText = '';
+    if (mode !== 'net') {
+      const v = document.createElement('video');
+      v.src = '/vid/' + encodeURIComponent(prompt) + '.mp4?id=' + id;
+      tile.appendChild(v);
+    }
+  }, delay);
+};
+</script></body></html>"""
+
+# Giao diện Flow mới (12/2026): khung trò chuyện "Bạn muốn tạo gì?" + tiện ích AITOPIA chèn ô/nút giả
+AGENT_PAGE = r"""<!doctype html><html><body>
+<div class="ait-root"><textarea placeholder="Hãy hỏi tôi bất cứ điều gì..." class="ait-selection-container"></textarea>
+<button type="submit" class="ait-send" aria-label="Create">x</button></div>
+<div id=grid><p>Bắt đầu tạo hoặc thả nội dung nghe nhìn</p></div>
+<div id=chat></div>
+<div id=menu></div>
+<div class="ProseMirror" role="textbox" contenteditable="true" aria-label="Bạn muốn tạo gì?" style="min-height:20px;border:1px solid"></div>
+<button type=button aria-label="Thêm thành phần vào ô nhập câu lệnh"><i>add</i></button>
+<button type=submit aria-label="Bắt đầu tạo" class="mdc-icon-button generate-icon-button"><i>arrow_forward</i></button>
+<script>
+let attached = '';
+document.querySelector('[aria-label="Thêm thành phần vào ô nhập câu lệnh"]').onclick = () => {
+  const m = document.getElementById('menu');
+  m.innerHTML = '<div role="menuitem" id=up><i>upload</i> Tải lên</div>';
+  document.getElementById('up').onclick = () => {
+    const f = document.createElement('input'); f.type = 'file';
+    f.onchange = () => { attached = f.files[0].name; m.innerHTML = '<span>attached ' + attached + '</span>'; };
+    f.click();
+  };
+};
+document.querySelector('.ait-send').onclick = () => { fetch('/api/wrong', {method: 'POST', body: '{}'}); };
+document.querySelector('.generate-icon-button').onclick = () => {
+  const box = document.querySelector('.ProseMirror');
+  const text = box.innerText.trim();
+  if (!text) return;
+  box.innerText = '';
+  const frame = attached; attached = '';
+  const prompt = text.includes('exactly: ') ? text.split('exactly: ').pop() : text;
+  const user = document.createElement('div'); user.className = 'msg user'; user.innerText = text;
+  const bot = document.createElement('div'); bot.className = 'msg bot'; bot.innerText = 'Đang tạo video của bạn...';
+  document.getElementById('chat').append(user, bot);
+  const id = 'media_' + Math.random().toString(36).slice(2) + '_yyyyyyyyyyyyyyyy';
+  setTimeout(async () => {
+    fetch('/api/generate', {method: 'POST', body: JSON.stringify({prompt, id, frame, sent: text})});
+    if (prompt.includes('BLOCK')) { bot.innerText = 'Rất tiếc, yêu cầu này có thể vi phạm chính sách của chúng tôi.'; return; }
+    const r = await fetch('/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=tRARke&id=' + id + '&prompt=' + encodeURIComponent(prompt));
+    await r.text();
+    bot.innerText = 'Đây là video của bạn';
+    const v = document.createElement('video'); v.src = '/gu/' + encodeURIComponent(prompt) + '=m22?id=' + id;
+    bot.appendChild(v);
+  }, 2500);
+};
+</script></body></html>"""
+
+VIDEOS: dict[str, bytes] = {}
+UPLOADS: list[dict] = []
+WRONG_CLICKS: list[str] = []
+OLD = {"prompt": "a red fox runs in snow", "id": "media_old_0000000000000000"}
+
+
+def video_for(prompt: str) -> bytes:
+    if prompt not in VIDEOS:
+        from imageio_ffmpeg import get_ffmpeg_exe
+        color = "0x" + hashlib.md5(prompt.encode()).hexdigest()[:6]
+        out = subprocess.run([get_ffmpeg_exe(), "-f", "lavfi", "-i", f"color=c={color}:s=320x180:d=1:r=24",
+                              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov",
+                              "-f", "mp4", "-"], capture_output=True, check=True).stdout
+        VIDEOS[prompt] = out
+    return VIDEOS[prompt]
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, body: bytes, ct: str):
+        self.send_response(200)
+        self.send_header("Content-Type", ct)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        from urllib.parse import parse_qs, unquote, urlparse
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        base = f"http://{self.headers['Host']}"
+        if u.path.startswith("/agent/"):
+            return self._send(AGENT_PAGE.encode(), "text/html; charset=utf-8")
+        if u.path.startswith("/_/AiSandboxAngularFrontend/data/batchexecute"):
+            inner = [[q["id"], q["prompt"], None, [base + "/avatar/photo=s64", base + "/thumb/" + q["id"] + "=w400",
+                                                   base + "/gu/" + q["prompt"].replace(" ", "%20") + "=m22?id=" + q["id"]],
+                      "project_abcdefghijklmnop"]]
+            payload = json.dumps([["wrb.fr", "tRARke", json.dumps(inner), None, None, None, "generic"]])
+            body = ")]}'\n\n" + str(len(payload)) + "\n" + payload + "\n"
+            return self._send(body.encode(), "application/json+protobuf; charset=utf-8")
+        if u.path.startswith("/avatar/") or u.path.startswith("/thumb/"):
+            from PIL import Image
+            import io
+            b = io.BytesIO(); Image.new("RGB", (64, 64), (200, 50, 50)).save(b, "JPEG")
+            return self._send(b.getvalue(), "image/jpeg")
+        if u.path.startswith("/gu/"):
+            return self._send(video_for(unquote(u.path[4:]).rsplit("=", 1)[0]), "video/mp4")
+        if u.path.startswith("/fx/"):
+            return self._send(PAGE.encode(), "text/html; charset=utf-8")
+        if u.path == "/api/list":
+            rec = {"media": [{"name": OLD["id"], "prompt": OLD["prompt"], "projectId": "project_abcdefghijklmnop",
+                              "video": {"fifeUrl": base + "/vid/" + OLD["prompt"].replace(" ", "%20") + ".mp4?old=1"}}]}
+            return self._send((")]}'\n" + json.dumps(rec)).encode(), "application/json")
+        if u.path == "/api/status":
+            if q.get("mode") in ("dom", "notext"):
+                return self._send(b'{"ok": true}', "application/json")
+            rec = {"operations": [{"operation": {"name": q["id"]}, "status": "MEDIA_GENERATION_STATUS_SUCCESSFUL",
+                                   "projectId": "project_abcdefghijklmnop",
+                                   "metadata": {"prompt": q["prompt"],
+                                                "video": {"fifeUrl": f"{base}/vid/{q['prompt'].replace(' ', '%20')}.mp4?id={q['id']}",
+                                                          "thumbnail": f"{base}/thumb.jpg"}}}]}
+            return self._send(json.dumps(rec).encode(), "application/json")
+        if u.path.startswith("/vid/"):
+            prompt = unquote(u.path[5:-4])
+            return self._send(video_for(prompt), "video/mp4")
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if self.path.startswith("/api/wrong"):
+            WRONG_CLICKS.append(self.path)
+        UPLOADS.append(json.loads(self.rfile.read(n) or b"{}"))
+        self._send(b"{}", "application/json")
+
+
+def start(port=0):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
