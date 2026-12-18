@@ -1,7 +1,7 @@
 {
-  "version": "1.0.11",
-  "notes": "Prompt AI: không chép lời thuyết minh vào prompt video; hồ sơ cho mọi nhân vật lặp lại (kể cả con vật, thần tiên); bối cảnh không ghi cứng ánh sáng; bỏ dấu chấm đôi.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.11.zip",
-  "sha256": "0f6c9c86a1ae20113e5ff864ea4f2748254dc077ef4be14ebcc0790430004181",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.11.zip"
+  "version": "1.0.12",
+  "notes": "Vbee tự chuyển sang Batch khi gói không có đọc nhanh; cli in được tiếng Việt trên Windows; Flow đợi trang tải xong để không nhận nhầm video cũ. Gồm mọi sửa Prompt AI của v1.0.11.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.12.zip",
+  "sha256": "e5dadf5e7e8332cf0134848d353f5595e1a3a03243d046125be6595341c96012",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.12.zip"
 }

@@ -1,5 +1,12 @@
 # Thay đổi
 
+## v1.0.12 (sửa lỗi từ lần chạy thật trên máy Windows, 12/2026)
+- **Giọng Vbee:** gói tài khoản không có đọc nhanh (Vbee báo "This feature is not supported in user package") → tool tự chuyển sang đọc Batch và nhớ cho tài khoản này, không báo lỗi nữa.
+- Lệnh dòng (`python -m veo_tool.cli`) in được tiếng Việt trên cửa sổ dòng lệnh Windows.
+- Chế độ Flow: đợi trang tải xong danh sách video cũ rồi mới gửi, tránh nhận nhầm video cũ cùng prompt trên máy chậm.
+- Bộ kiểm thử Flow chạy được trên Windows (không còn dùng lệnh pkill của Linux). Tổng 63+ bài.
+- Gồm mọi thay đổi Prompt AI của v1.0.11.
+
 ## v1.0.11 (sửa Prompt AI theo lần chạy thật, 12/2026)
 - **Lời thuyết minh không còn bị chép vào prompt video.** Trước đây Gemini hay chép nguyên câu thuyết minh tiếng Việt vào phần ÂM THANH, nên Veo có thể đọc hoặc hiện chữ. Nay phần ÂM THANH chỉ gồm tiếng nền, nhạc, hiệu ứng; bật thuyết minh thì ghi rõ "no voice-over". Nếu Gemini vẫn chép, tool tự xóa câu đó khỏi prompt.
 - **Có hồ sơ cho MỌI nhân vật lặp lại** (tối đa 6), kể cả con vật, chim, nhân vật thần tiên, ông tiên, linh vật. Trước đây chỉ 2 nhân vật chính có hồ sơ nên con hạc, ông tiên mỗi cảnh một kiểu.

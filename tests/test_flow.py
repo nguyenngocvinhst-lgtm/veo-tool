@@ -38,6 +38,19 @@ def test_pure_helpers():
     assert fc.classify_failure("Bạn đã hết credit", sel) == "quota"
 
 
+def kill_browser(port):
+    """Tắt Chrome điều khiển ở cổng này (chạy được cả Windows lẫn Linux/macOS)."""
+    import subprocess
+    if os.name == "nt":
+        ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "
+              f"'remote-debugging-port={port}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force "
+              "-ErrorAction SilentlyContinue }")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=False, capture_output=True)
+    else:
+        subprocess.run(["pkill", "-f", f"remote-debugging-port={port}"], check=False)
+    time.sleep(1)
+
+
 def _run(mode, prompts, parallel, tmp_path, port, image=False):
     os.environ["APPDATA"] = str(tmp_path / "appdata")  # hồ sơ Chrome riêng cho từng bài
     server = srv_mod.start()
@@ -62,8 +75,7 @@ def _run(mode, prompts, parallel, tmp_path, port, image=False):
     while not done and time.time() - t0 < 180:
         time.sleep(0.5)
     server.shutdown()
-    import subprocess
-    subprocess.run(["pkill", "-f", f"remote-debugging-port={port}"], check=False)
+    kill_browser(port)
     return jobs, server
 
 

@@ -10,7 +10,18 @@ from .prompts import load_prompt_folder, parse_prompt_lines
 from .veo_client import make_client
 
 
+def _utf8_console():
+    """Cửa sổ dòng lệnh Windows (cp1252/cp1258) không in được tiếng Việt → chuyển sang UTF-8."""
+    import sys
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main(argv=None):
+    _utf8_console()
     ap = argparse.ArgumentParser(description="Tạo video hàng loạt bằng Veo 3.1 (Vertex AI)")
     ap.add_argument("prompts", help="Thư mục chứa Scene_XXX.txt hoặc file .txt (mỗi dòng một prompt)")
     ap.add_argument("--out", help="Thư mục lưu video")

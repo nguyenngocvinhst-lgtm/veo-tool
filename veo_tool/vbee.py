@@ -63,6 +63,35 @@ def split_text(text: str, limit: int = REALTIME_MAX) -> list[str]:
     return [p for p in parts if p]
 
 
+def is_package_error(msg: str) -> bool:
+    m = (msg or "").lower()
+    return ("not supported" in m and ("package" in m or "feature" in m)) or "user package" in m
+
+
+def _state_file() -> Path:
+    from .config import config_dir
+    return config_dir() / "vbee_state.json"
+
+
+def _load_no_sync(app_id: str) -> bool:
+    import json
+    try:
+        return bool(json.loads(_state_file().read_text(encoding="utf-8")).get(app_id, {}).get("no_sync"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _save_no_sync(app_id: str) -> None:
+    import json
+    try:
+        p = _state_file()
+        d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        d.setdefault(app_id, {})["no_sync"] = True
+        p.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class VbeeTTS:
     def __init__(self, app_id: str, token: str, webhook: str = ""):
         self.fake = os.environ.get("VEO_FAKE") == "1"
@@ -73,6 +102,7 @@ class VbeeTTS:
         self.token = "".join(self.token.split())  # bỏ xuống dòng / dấu cách lẫn vào khi copy
         self.webhook = (webhook or "").strip()
         self.async_voices: set[str] = set()  # giọng không chạy được realtime
+        self.no_sync = _load_no_sync(self.app_id)  # gói tài khoản không có Realtime API → luôn dùng Batch
         if not self.fake and (not self.app_id or not self.token):
             raise VbeeError("Chưa nhập App ID / Token Vbee → ⚙ Cài đặt → mục Vbee.")
         if not self.fake:
@@ -221,13 +251,19 @@ class VbeeTTS:
         raise VbeeError("Vbee xử lý quá lâu (quá 10 phút)")
 
     def _raw(self, text: str, voice: str, speed: float) -> bytes:
-        if voice not in self.async_voices and len(text) <= REALTIME_MAX:
+        if not self.no_sync and voice not in self.async_voices and len(text) <= REALTIME_MAX:
             try:
                 return self._sync(text, voice, speed)
             except VbeeError as e:
-                if "voice" not in str(e).lower():
+                m = str(e).lower()
+                if is_package_error(m):
+                    # "This feature is not supported in user package": gói Vbee không có đọc nhanh → Batch, nhớ luôn
+                    self.no_sync = True
+                    _save_no_sync(self.app_id)
+                elif "voice" in m:
+                    self.async_voices.add(voice)  # giọng không có realtime → dùng batch
+                else:
                     raise
-                self.async_voices.add(voice)  # giọng không có realtime → dùng batch
         return self._async(text, voice, speed)
 
     def synthesize(self, text: str, voice: str, rate: float = 1.0) -> bytes:

@@ -311,3 +311,25 @@ def test_hard_stop_is_immediate_even_if_client_stuck(tmp_path):
     t = time.time()
     assert done.wait(5), "Dừng ngay phải xong trong vài giây"
     assert time.time() - t < 5 and Stuck.cancelled and not r.running
+
+
+def test_vbee_package_without_realtime_falls_back_to_batch(tmp_path, monkeypatch):
+    """Gói Vbee không có Realtime (400 'not supported in user package') → tự dùng Batch, nhớ cho lần sau."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.delenv("VEO_FAKE", raising=False)
+    from veo_tool import vbee
+    v = vbee.VbeeTTS("app123", "eyJtoken")
+    calls = []
+
+    def sync(text, voice, speed):
+        calls.append("sync")
+        raise vbee.VbeeError("Vbee lỗi 400 BAD_REQUEST: This feature is not supported in user package")
+
+    v._sync = sync
+    v._async = lambda text, voice, speed: calls.append("async") or b"mp3"
+    assert v._raw("Xin chào", "hn_female", 1.0) == b"mp3"
+    assert v._raw("Câu hai", "hn_female", 1.0) == b"mp3"
+    assert calls == ["sync", "async", "async"]
+    v2 = vbee.VbeeTTS("app123", "eyJtoken")  # lần mở tool sau: nhớ luôn
+    assert v2.no_sync
+    monkeypatch.setenv("VEO_FAKE", "1")

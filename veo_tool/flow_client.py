@@ -608,6 +608,10 @@ class FlowSession:
             except Exception:
                 pass
         self.page.wait_for_timeout(3000)
+        try:  # máy chậm: đợi trang tải xong danh sách video cũ, để không nhận nhầm video cũ cùng prompt
+            self.page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:  # noqa: BLE001 - Flow thật có thể giữ kết nối mở mãi: bỏ qua
+            pass
         self.page.evaluate(_CAPTURE_JS)
         self._mark_old_errors()
 
