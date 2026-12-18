@@ -113,10 +113,11 @@ def _google_checks(s: Settings, text_model: str, image_model: str, log: Callable
             return "Key không hợp lệ (đã bị xóa, sai project, hoặc đồng hồ máy tính bị lệch giờ) → tạo key JSON mới."
         if "service_disabled" in m or "has not been used" in m or "is disabled" in m:
             return "API chưa bật trong project → APIs & Services → Enable."
+        if "billing" in m:
+            return ("→ Project Google Cloud CHƯA BẬT THANH TOÁN: vào console.cloud.google.com → Billing → "
+                    "gắn tài khoản thanh toán (thẻ) cho project. Nếu chỉ tạo video bằng Google Flow thì bỏ qua dòng này.")
         if "permission" in m or "403" in m:
             return "Tài khoản thiếu quyền → cấp vai trò 'Vertex AI User' (và 'Service Usage Consumer')."
-        if "billing" in m:
-            return "Project chưa bật thanh toán."
         if "not_found" in m or "404" in m:
             return "Model không tồn tại / đã ngừng ở vùng này → chọn model khác."
         return ""

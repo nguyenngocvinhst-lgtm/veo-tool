@@ -1,5 +1,8 @@
 # Thay đổi
 
+## v1.0.1
+- Kiểm tra kết nối: lỗi "requires billing" giờ báo đúng là **project chưa bật thanh toán** (trước đây báo nhầm là thiếu quyền).
+
 ## v1.0.0 (cài đặt 1 lần + nút Cập nhật, 12/2026)
 - **`CAI_DAT.bat`**: bấm đúp 1 lần là cài xong. Tự cài Python 3.12 nếu máy chưa có (không cần Admin), cài thư viện, tạo biểu tượng **Veo Tool** ngoài Desktop + Start Menu (có mục Gỡ cài đặt). Tool nằm ở `%LOCALAPPDATA%\VeoTool\app`.
 - Nút **⬆ CẬP NHẬT** (góc trên bên phải): kiểm tra bản mới trên GitHub, tải về, kiểm tra file, tự đóng tool, thay mã, cài thêm thư viện nếu bản mới cần, rồi tự mở lại. Lỗi thì tự trả lại bản cũ.
