@@ -23,7 +23,8 @@ from .config import config_dir
 
 # Kho chứa các bản phát hành. Đổi được trong settings.json (ô "update_url") mà không cần bản mới.
 UPDATE_REPO = "nguyenngocvinhst-lgtm/veo-tool"
-DEFAULT_UPDATE_URL = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+# File latest.json trong thư mục releases/ của kho: {"version","notes","zip_url","sha256"}
+DEFAULT_UPDATE_URL = f"https://raw.githubusercontent.com/{UPDATE_REPO}/main/releases/latest.json"
 RESULT_FILE = "update_result.json"
 LOG_FILE = "update_log.txt"
 USER_AGENT = f"VeoTool-Updater/{__version__}"
@@ -73,6 +74,14 @@ def _get(url: str, timeout: int = 30):
 
 
 def check_latest(url: str = "") -> ReleaseInfo:
+    url = (url or DEFAULT_UPDATE_URL).strip()
+    if "?" not in url and "raw.githubusercontent.com" in url:
+        import time
+        url += f"?t={int(time.time())}"  # tránh bộ nhớ đệm, thấy bản mới ngay
+    return _check_latest(url)
+
+
+def _check_latest(url: str) -> ReleaseInfo:
     """Đọc thông tin bản mới nhất. Hỗ trợ API GitHub Releases hoặc 1 file JSON
     dạng {"version","notes","zip_url","sha256"}."""
     url = (url or DEFAULT_UPDATE_URL).strip()

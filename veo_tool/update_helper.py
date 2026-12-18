@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-KEEP = {".venv", "venv", "_update_backup", "__pycache__", ".git"}
+KEEP = {".venv", "venv", "_update_backup", "__pycache__", ".git", "releases"}
 LOG: Path | None = None
 
 

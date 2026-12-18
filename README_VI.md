@@ -12,7 +12,7 @@
 - Cài đặt, key Gemini/Google Cloud/Vbee, hồ sơ Chrome Flow nằm ở `%APPDATA%\VeoTool`, **không bị đụng** khi cập nhật, cài lại hay gỡ.
 - Cập nhật lỗi giữa chừng thì tool **tự trả lại bản cũ** và báo khi mở lại. Nhật ký: `%APPDATA%\VeoTool\update_log.txt`.
 - Không có mạng / máy chủ lỗi: bấm ⬆ CẬP NHẬT → **📦 Cập nhật từ file zip...** rồi chọn file zip bản mới.
-- Bản mới được đăng tại https://github.com/nguyenngocvinhst-lgtm/veo-tool/releases
+- Tải bản mới nhất bằng tay (khi cần): https://github.com/nguyenngocvinhst-lgtm/veo-tool/tree/main/releases
 - Tool cài vào `%LOCALAPPDATA%\VeoTool\app`. Gỡ: Start Menu → **Gỡ cài đặt Veo Tool**. Cài hỏng: chạy lại `CAI_DAT.bat` (sửa lại, giữ cài đặt).
 - Vẫn có thể chạy kiểu cũ bằng `run_dev.bat` (nút Cập nhật cũng dùng được).
 

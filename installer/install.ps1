@@ -107,7 +107,7 @@ $appFull = (Resolve-Path $App).Path.TrimEnd('\')
 if ($srcFull -ieq $appFull) {
     Say 'Đang chạy từ thư mục đã cài, bỏ qua bước chép.'
 } else {
-    $skip = @('.venv', 'venv', '_update_backup', '__pycache__', '.git', 'dist', 'build')
+    $skip = @('.venv', 'venv', '_update_backup', '__pycache__', '.git', 'dist', 'build', 'releases')
     Get-ChildItem -LiteralPath $Src -Force | Where-Object { $skip -notcontains $_.Name } | ForEach-Object {
         $dst = Join-Path $App $_.Name
         try {
