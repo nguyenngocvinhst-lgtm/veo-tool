@@ -84,6 +84,12 @@ class Runner:
     def stop(self):
         if self._stop.is_set():
             self._force.set()
+            c = getattr(self, "_client", None)
+            if c is not None and hasattr(c, "cancel_pending"):
+                try:
+                    c.cancel_pending()  # bỏ các lượt gửi còn xếp hàng (chưa gửi lên Flow)
+                except Exception:  # noqa: BLE001
+                    pass
         self._stop.set()
 
     @property
@@ -130,6 +136,7 @@ class Runner:
                     where = "Google Flow" if self.flow else "Google Cloud"
                     self._update(j, FAILED, f"Không kết nối được {where}: {e}")
                 return
+            self._client = client
             Path(self.s.output_dir).mkdir(parents=True, exist_ok=True)
             if hasattr(client, "prepare_batch"):  # Flow: biết trước mọi prompt để nhận đúng video của từng cảnh
                 client.prepare_batch([j.prompt for j in jobs])
@@ -140,9 +147,17 @@ class Runner:
                     self._safe_run_one(client, j, by_index)
             else:
                 workers = max(1, min(4, self.s.flow_parallel)) if self.flow else max(1, self.s.concurrency)
-                with ThreadPoolExecutor(max_workers=workers) as ex:
-                    for f in [ex.submit(self._safe_run_one, client, j, by_index) for j in jobs]:
-                        f.result()
+                ex = ThreadPoolExecutor(max_workers=workers)
+                futs = [ex.submit(self._safe_run_one, client, j, by_index) for j in jobs]
+                for f in futs:
+                    while not f.done() and not self._force.is_set():
+                        try:
+                            f.result(timeout=0.5)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if self._force.is_set():
+                        break  # Dừng ngay: không chờ các luồng đang kẹt
+                ex.shutdown(wait=not self._force.is_set(), cancel_futures=True)
         finally:
             for j in jobs:
                 if j.status == RUNNING:
@@ -232,7 +247,8 @@ class Runner:
                 poll = min(self.s.poll_seconds, 4) if self.flow else self.s.poll_seconds  # Flow: kiểm tra thường hơn, tải video sớm hơn
                 if self._sleep(poll, self._force):
                     self._abandon(client, op)
-                    self._update(job, FAILED, "Đã hủy chờ (video trên Google vẫn bị tính phí)")
+                    self._update(job, FAILED, "Đã dừng ngay (video vẫn được tạo xong trên trang Flow, tải trong cửa sổ Flow)"
+                                 if self.flow else "Đã hủy chờ (video trên Google vẫn bị tính phí)")
                     return
                 try:
                     op = client.poll(op)

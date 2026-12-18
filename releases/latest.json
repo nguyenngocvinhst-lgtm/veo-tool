@@ -1,7 +1,7 @@
 {
-  "version": "1.0.7",
-  "notes": "Prompt AI: thêm 20 công thức video viral (nguồn Nghề Content), 3-5 câu mở đầu 3 giây, câu kéo bình luận cuối video, lưu KichBan_viral.txt.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.7.zip",
-  "sha256": "8e55d6df226a1ca792997e2f671c3a6aa4a5792078f66169c6e42b573cd9d6af",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.7.zip"
+  "version": "1.0.8",
+  "notes": "Nút Dừng rõ ràng (Dừng ngay / Chờ xong rồi dừng); chống trừ credit 2 lần khi tải video lỗi hoặc Flow báo quá tải; bộ cài cần Python 3.11+.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.8.zip",
+  "sha256": "3fe05812a18bda5ff7cf13a8726faa1eb9b687206cdc3be2e7d422dd5971cdae",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.8.zip"
 }

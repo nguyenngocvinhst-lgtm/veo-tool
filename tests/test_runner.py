@@ -285,3 +285,29 @@ def test_vbee_token_hints():
         assert VbeeTTS(app, "Bearer eyJhbGciOiJ.eyJhcHAi\n.sig ").token_problem() == ""
     finally:
         os.environ["VEO_FAKE"] = "1"
+
+
+def test_hard_stop_is_immediate_even_if_client_stuck(tmp_path):
+    """Dừng ngay: không chờ luồng đang kẹt (vd Flow đang gửi/đọc trang), bỏ các lượt gửi còn xếp hàng."""
+    class Stuck(FakeVeoClient):
+        cancelled = False
+
+        def submit(self, req):
+            time.sleep(8)  # giả lập trình duyệt Flow đang bận
+            return super().submit(req)
+
+        def cancel_pending(self):
+            Stuck.cancelled = True
+
+    s = settings(tmp_path, concurrency=2)
+    jobs = build_jobs("text", [f"k{i}" for i in range(5)], s)
+    client = Stuck(s)
+    done = threading.Event()
+    r = Runner(lambda _s: client, s, lambda j: None, done.set)
+    r._throttle = lambda: None
+    r.start(jobs, s)
+    time.sleep(0.5)
+    r.stop(); r.stop()  # Dừng ngay
+    t = time.time()
+    assert done.wait(5), "Dừng ngay phải xong trong vài giây"
+    assert time.time() - t < 5 and Stuck.cancelled and not r.running

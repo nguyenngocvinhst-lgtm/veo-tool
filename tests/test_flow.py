@@ -188,3 +188,31 @@ def test_worker_never_resubmits_started_job():
     t1.join()
     time.sleep(0.5)
     assert res["a"] == "a" and ran == ["a"], ran  # "b" không bao giờ chạy
+
+
+def test_snippet_avoids_quotes():
+    a = 'In the sunny garden at sunrise the little boy runs very fast. Kai says "we are a family" warmly.'
+    b = 'In the dark kitchen at night the old woman cooks noodle soup. Kai says "we are a family" warmly.'
+    s = fc.unique_snippet(a, [a, b])
+    assert '"' not in s and s in fc.norm(a) and s not in fc.norm(b)
+
+
+def test_download_error_never_resubmits(monkeypatch):
+    """Video đã xong trên Flow mà tải về lỗi: chỉ tải lại, rồi báo lỗi KHÔNG thử lại (không gửi lại prompt)."""
+    from veo_tool.veo_client import NonRetryableError
+    calls = {"dl": 0, "forget": 0}
+
+    class Sess:
+        def download(self, op):
+            calls["dl"] += 1
+            raise RuntimeError("Trình duyệt Flow bận")
+
+        def forget(self, op):
+            calls["forget"] += 1
+
+    c = fc.FlowClient.__new__(fc.FlowClient)
+    c.sess = Sess()
+    monkeypatch.setattr(fc.time, "sleep", lambda s: None)
+    with pytest.raises(NonRetryableError, match="tải tay"):
+        c.result({"state": "done"})
+    assert calls == {"dl": 3, "forget": 1}

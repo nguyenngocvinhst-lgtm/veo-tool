@@ -48,6 +48,10 @@ def can_self_update() -> tuple[bool, str]:
     if getattr(sys, "frozen", False):
         return False, ("Bản .exe đóng gói không tự cập nhật được. Hãy cài bằng CAI_DAT.bat "
                        "(bản cài đặt), sau đó nút Cập nhật sẽ dùng được.")
+    if sys.version_info < (3, 11):
+        return False, ("Máy đang chạy tool bằng Python cũ (dưới 3.11), bản mới cần Python 3.11 trở lên. "
+                       "Hãy tải bản mới nhất, giải nén rồi chạy CAI_DAT.bat: bộ cài tự cài Python 3.12 và giữ "
+                       "nguyên cài đặt của bạn.")
     d = app_dir()
     if not (d / "main.py").exists():
         return False, f"Không tìm thấy main.py trong {d}"

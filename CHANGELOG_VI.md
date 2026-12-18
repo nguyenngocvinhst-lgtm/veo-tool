@@ -1,5 +1,16 @@
 # Thay đổi
 
+## v1.0.8 (nút Dừng rõ ràng + chống trừ credit 2 lần, 12/2026)
+- **Nút ■ Dừng** giờ hỏi rõ 3 lựa chọn: **⏹ DỪNG NGAY** (dừng liền; video đã gửi vẫn được tạo xong trên trang Flow, bạn tải trong cửa sổ Flow), **⏳ Chờ xong rồi dừng** (không gửi thêm, tải nốt video đang tạo), **Tiếp tục chạy**.
+- Dừng ngay không còn phải chờ trình duyệt Flow; các lượt gửi đang xếp hàng bị bỏ (không gửi thêm lên Flow).
+- **Không bao giờ gửi lại prompt khi video đã xong mà tải về lỗi:** tool tải lại 3 lần, vẫn lỗi thì báo bạn tải tay trong Flow (trước đây có thể tạo lại → trừ credit 2 lần).
+- **Flow báo "quá nhiều yêu cầu" sau khi đã bấm Tạo:** không tự gửi lại nữa (Flow có thể đã nhận lệnh), báo rõ để bạn kiểm tra.
+- Bước gửi bị treo quá 15 phút thì báo lỗi thay vì treo mãi.
+- **Bộ cài cần Python 3.11+** (thư viện mới yêu cầu): máy chỉ có Python 3.10 sẽ được tự cài Python 3.12, môi trường cũ tự tạo lại. Bản đang chạy Python cũ thì nút Cập nhật hướng dẫn chạy lại CAI_DAT.bat.
+- Nhận đúng video theo mạng cả khi prompt có lời thoại trong ngoặc kép; lỗi cũ trên trang không bị tính cho cảnh mới sau khi tool tự quay lại project.
+- Thông báo cập nhật nói rõ có thể mất vài phút khi phải tải thêm thư viện, kèm đường dẫn nhật ký.
+- Thêm 4 bài kiểm thử (tổng 61 bài đều qua).
+
 ## v1.0.7 (công thức video viral trong Prompt AI, 12/2026)
 - Tab Prompt AI có thêm ô **Công thức viral** (mặc định tắt). Có 20 công thức lấy đúng từ skill "viral-video-script" của Nghề Content mà bạn gửi (Câu hỏi đối lập lớn, Lợi ích phút chót, Lén lút, Đắt hay rẻ, Khổng lồ, Đi chợ…), hoặc chọn **AI tự chọn công thức hợp nhất**.
 - Khi bật: cảnh 1 là hình mạnh nhất cho 3 giây đầu; giữ tò mò tới cuối (để dở việc, cho người xem đoán); mỗi cảnh có âm thanh đặc trưng; cảnh cuối có câu kéo bình luận (cho chọn A hay B, hoặc kết mở); lời thuyết minh viết như nói chuyện.

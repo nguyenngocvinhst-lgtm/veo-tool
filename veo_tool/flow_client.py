@@ -140,11 +140,14 @@ def unique_snippet(prompt: str, others, n: int = 40) -> str:
     others = [o for o in {norm(x) for x in others} if o and o != p]
     if not others:
         return p[:n]
+    fallback = ""
     for start in range(len(p) - n, -1, -5):
         w = p[start:start + n]
         if not any(w in o for o in others):
-            return w
-    return p[:n]  # prompt trùng hẳn với prompt khác: không phân biệt được
+            if not any(c in w for c in "\"'\\"):
+                return w  # ưu tiên đoạn không có ngoặc kép (JSON của Flow thoát ký tự này → khó so)
+            fallback = fallback or w
+    return fallback or p[:n]  # prompt trùng hẳn với prompt khác: không phân biệt được
 
 
 _URL_RE = re.compile(r"https?://[^\s\"'\\<>)\]]+")
@@ -371,7 +374,16 @@ class _Worker:
                 except BaseException as e:  # noqa: BLE001
                     fut.set_exception(e)
 
-    def call(self, fn, *args, timeout: float = 600, wait_if_started: bool = False):
+    def cancel_pending(self):
+        """Bỏ mọi việc còn xếp hàng (chưa chạy)."""
+        while True:
+            try:
+                _fn, _args, fut = self.q.get_nowait()
+            except queue.Empty:
+                return
+            fut.cancel()
+
+    def call(self, fn, *args, timeout: float = 600, wait_if_started: bool = False, what: str = "gửi"):
         if threading.current_thread() is self.t:
             return fn(*args)
         fut: Future = Future()
@@ -380,9 +392,13 @@ class _Worker:
             return fut.result(timeout=timeout)
         except FutureTimeout:
             if fut.cancel():  # chưa kịp chạy: bỏ khỏi hàng đợi, chưa gửi gì lên Flow
-                raise RuntimeError(f"Trình duyệt Flow bận quá {int(timeout)} giây (chưa gửi), sẽ thử lại") from None
+                raise RuntimeError(f"Trình duyệt Flow bận quá {int(timeout)} giây (chưa {what}), sẽ thử lại") from None
             if wait_if_started:
-                return fut.result()  # đang chạy dở: chờ cho xong
+                try:
+                    return fut.result(timeout=900)  # đang chạy dở: chờ cho xong (tối đa 15 phút)
+                except FutureTimeout:
+                    raise NonRetryableError(f"Trình duyệt Flow bị treo khi {what} (quá 15 phút). Không tự gửi lại để "
+                                            "tránh trừ credit 2 lần: kiểm tra cửa sổ Flow rồi bấm Tạo lại video lỗi.") from None
             raise RuntimeError(f"Trình duyệt Flow phản hồi chậm (quá {int(timeout)} giây)") from None
 
 
@@ -593,7 +609,11 @@ class FlowSession:
                 pass
         self.page.wait_for_timeout(3000)
         self.page.evaluate(_CAPTURE_JS)
-        try:  # lỗi có sẵn trên trang từ trước (kể cả đang khuất) → không tính cho cảnh mới
+        self._mark_old_errors()
+
+    def _mark_old_errors(self):
+        """Lỗi có sẵn trên trang từ trước (kể cả đang khuất) → không tính cho cảnh mới."""
+        try:
             self.page.evaluate(_MARK_OLD_JS, self.sel["error_words"] + self.sel["policy_words"])
         except Exception:
             pass
@@ -640,6 +660,7 @@ class FlowSession:
                 self.page.goto(self.project_url, wait_until="domcontentloaded", timeout=60000)
                 self.page.wait_for_timeout(4000)
                 self.page.evaluate(_CAPTURE_JS)
+                self._mark_old_errors()
                 self._check_login()
                 box = self._first_visible("prompt_box", 20)
                 if box:
@@ -651,6 +672,7 @@ class FlowSession:
             btn.click()
             self.page.wait_for_timeout(4000)
             self.page.evaluate(_CAPTURE_JS)
+            self._mark_old_errors()
             self._check_login()
             box = self._first_visible("prompt_box", 20)
             if box:
@@ -803,7 +825,9 @@ class FlowSession:
         new_err = [e for e in scan["errors"] if e["id"] not in op["base_errors"]]
         if new_err:
             msg = new_err[0]["text"][:200]
-            raise RuntimeError(f"Flow báo: {msg} (429 quá nhiều yêu cầu / hết lượt, thử lại sau)")
+            # đã bấm Tạo rồi: KHÔNG tự gửi lại (Flow có thể đã nhận lệnh → trừ credit 2 lần)
+            raise NonRetryableError(f"Flow báo: {msg}. Đã bấm Tạo nên tool không tự gửi lại (tránh trừ credit 2 lần). "
+                                    "Xem cửa sổ Flow: chưa có video thì bấm Tạo lại video lỗi; hãy giảm số luồng.")
         self.ops.append(op)
         self.history = (self.history + [op])[-300:]
         return op
@@ -1014,7 +1038,7 @@ class FlowSession:
             return r
 
     def download(self, op) -> bytes:
-        return self.w.call(self._download, op, timeout=400)
+        return self.w.call(self._download, op, timeout=1200, wait_if_started=True, what="tải video")
 
     def snapshot(self, folder: str) -> str:
         return self.w.call(self._snapshot, folder, timeout=120)
@@ -1066,6 +1090,9 @@ class FlowClient:
     def prepare_batch(self, prompts: list[str]):
         self.sess.prepare_batch(prompts)
 
+    def cancel_pending(self):
+        self.sess.w.cancel_pending()
+
     @staticmethod
     def done(op) -> bool:
         return op["state"] != "running"
@@ -1084,7 +1111,18 @@ class FlowClient:
                 if is_policy_error(norm(msg)) or "chinh sach" in norm(msg) or "vi pham" in norm(msg):
                     raise BlockedError(msg)
                 raise RuntimeError(msg)
-            return self.sess.download(op)
+            # Video ĐÃ tạo xong trên Flow: lỗi tải về thì chỉ tải lại, KHÔNG BAO GIỜ gửi lại prompt (mất credit)
+            last = ""
+            for i in range(3):
+                try:
+                    return self.sess.download(op)
+                except NonRetryableError:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    last = str(e)[:200]
+                    time.sleep(5 * (i + 1))
+            raise NonRetryableError(f"Video đã tạo xong trên Flow nhưng tải về lỗi ({last}). "
+                                    "Mở cửa sổ Flow để tải tay (không tự tạo lại để khỏi trừ credit 2 lần).")
         finally:
             self.sess.forget(op)
 

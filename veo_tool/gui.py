@@ -1635,16 +1635,28 @@ class MainWindow(QMainWindow):
     def stop(self):
         if not self.runner.running:
             return
-        if self.runner.stopping:
-            if QMessageBox.question(self, "Hủy hẳn?", "Bỏ luôn các video đang chờ? Google VẪN tính phí các video này "
-                                    "nhưng bạn sẽ không nhận được file.") != QMessageBox.Yes:
-                return
+        flow = self.is_flow()
+        sent = sum(1 for j in self.jobs if j.status == RUNNING)
+        where = "Flow (trừ credit Flow)" if flow else "Google (vẫn tính tiền)"
+        box = QMessageBox(self)
+        box.setWindowTitle("Dừng tạo video")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"Có {sent} video đã gửi lên {where} và đang tạo.\n\n"
+                    "• DỪNG NGAY: tool thôi chờ, dừng liền. Video đã gửi vẫn được tạo xong "
+                    + ("trên trang Flow, bạn xem/tải trực tiếp trong cửa sổ Flow." if flow else "nhưng tool không tải về.")
+                    + "\n• CHỜ XONG RỒI DỪNG: không gửi thêm, tải nốt các video đang tạo rồi dừng.")
+        b_now = box.addButton("⏹ DỪNG NGAY", QMessageBox.DestructiveRole)
+        b_wait = None if self.runner.stopping else box.addButton("⏳ Chờ xong rồi dừng", QMessageBox.AcceptRole)
+        box.addButton("Tiếp tục chạy", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is b_now:
+            self.runner.stop(); self.runner.stop()  # lần 2 = bỏ chờ ngay
+            self.btn_stop.setEnabled(False)
+            self.statusBar().showMessage("Đang dừng ngay…" + (" Cửa sổ Flow dùng bình thường được." if flow else ""))
+        elif b_wait is not None and box.clickedButton() is b_wait:
             self.runner.stop()
-            self.statusBar().showMessage("Đang hủy…")
-            return
-        self.runner.stop()
-        self.btn_stop.setText("■ Hủy hẳn")
-        self.statusBar().showMessage("Đã dừng gửi video mới. Đang chờ tải các video đã gửi (đã bị tính phí)…")
+            self.btn_stop.setText("⏹ Dừng ngay")
+            self.statusBar().showMessage("Không gửi thêm. Đang chờ tải các video đã gửi… (bấm ⏹ Dừng ngay để thôi chờ)")
 
     def on_finished(self):
         self.sp_threads.setEnabled(True)
@@ -1903,8 +1915,10 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Không chạy được trình cập nhật", str(e))
             return
         QMessageBox.information(self, "Đang cập nhật",
-                                "Đã tải xong. Tool sẽ đóng lại và tự mở bản mới sau khoảng 10–60 giây.\n"
-                                "Đừng mở lại tool trong lúc này.")
+                                "Đã tải xong. Tool sẽ đóng lại và tự mở bản mới sau khoảng 10–60 giây "
+                                "(có thể vài phút nếu bản mới cần tải thêm thư viện).\n"
+                                "ĐỪNG mở lại tool trong lúc này. Theo dõi tiến trình: "
+                                f"{updater.config_dir() / updater.LOG_FILE}")
         self._closing_for_update = True
         QApplication.instance().quit()
 

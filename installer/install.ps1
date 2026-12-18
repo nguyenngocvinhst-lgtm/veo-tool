@@ -51,13 +51,13 @@ function Test-Py($exe, [string[]]$pre) {
         $ver = [version]($out[0].Trim())
         $path = $out[1].Trim()
         if ($path -like '*WindowsApps*') { return $null }
-        if ($ver.Major -eq 3 -and $ver.Minor -ge 10 -and $ver.Minor -le 13) { return $path }
+        if ($ver.Major -eq 3 -and $ver.Minor -ge 11 -and $ver.Minor -le 13) { return $path }   # thư viện cần Python 3.11+
     } catch {}
     return $null
 }
 
 function Find-Python {
-    $known = @('3.12', '3.13', '3.11', '3.10')
+    $known = @('3.12', '3.13', '3.11')
     foreach ($v in $known) {
         $p = Join-Path $env:LOCALAPPDATA ("Programs\Python\Python" + $v.Replace('.', '') + '\python.exe')
         if (Test-Path $p) { $r = Test-Py $p @(); if ($r) { return $r } }
@@ -124,7 +124,11 @@ $Venv = Join-Path $App '.venv'
 $VPy = Join-Path $Venv 'Scripts\python.exe'
 $VPyw = Join-Path $Venv 'Scripts\pythonw.exe'
 $ok = $false
-if (Test-Path $VPy) { & $VPy -c "import sys" 2>$null; if ($LASTEXITCODE -eq 0) { $ok = $true } }
+if (Test-Path $VPy) {
+    # .venv cũ tạo bằng Python 3.10 trở xuống thì tạo lại (thư viện mới cần 3.11+)
+    & $VPy -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+    if ($LASTEXITCODE -eq 0) { $ok = $true } else { Say 'Môi trường cũ dùng Python quá cũ, tạo lại...' Yellow }
+}
 if (-not $ok) {
     if (Test-Path $Venv) { Remove-Item $Venv -Recurse -Force -ErrorAction SilentlyContinue }
     & $Py -m venv $Venv
