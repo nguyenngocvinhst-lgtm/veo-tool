@@ -29,6 +29,7 @@ Giống Veo3 Go: tool điều khiển trang Google Flow bằng **tài khoản Go
 3. Bấm **🌐 MỞ FLOW / ĐĂNG NHẬP**. Một cửa sổ Chrome riêng mở ra (hồ sơ riêng, không đụng Chrome bạn đang dùng):
    - Đăng nhập tài khoản Google có gói Pro/Ultra (chỉ lần đầu, lần sau tự nhớ).
    - Mở hoặc tạo 1 **project** trong Flow. Khung trò chuyện **"Bạn muốn tạo gì?"** ở bên phải phải đang mở.
+   - **Muốn clip 8 giây:** trong cài đặt của khung trò chuyện Flow, mục **"Chế độ mặc định cho video"** chọn **Veo 3.1 - Lite** (mặc định Flow để Omni 1.2 Flash chỉ ra clip 4 giây). Chọn luôn khung hình 16:9 hoặc 9:16 và số video mỗi lần là x1.
    - Bấm ⚙ **Cài đặt tác nhân** (bánh răng trên khung trò chuyện) nếu muốn chọn model video, tỷ lệ 16:9 / 9:16.
    - Nên **tắt tiện ích AITOPIA** (và các tiện ích AI khác) trong cửa sổ Chrome này cho nhẹ, tool đã tự bỏ qua nhưng tắt vẫn an toàn hơn.
 4. Quay lại tool: tab **Text to Video** dán prompt (mỗi dòng 1 prompt) hoặc tab **Image to Video** chọn ảnh + prompt → **🚀 BẮT ĐẦU TẠO VIDEO**.

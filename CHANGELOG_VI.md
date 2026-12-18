@@ -4,7 +4,7 @@
 - **Sửa lỗi "đã tạo xong trên Flow mà tool không tải về".** Flow mới hiện video dưới dạng ảnh xem trước (không còn thẻ video), nên bản cũ không thấy. Nay tool nhận các ô video này, **mở từng ô để đọc prompt gốc** Flow ghi bên phải rồi mới ghép đúng cảnh (không đoán theo thứ tự, tránh nhầm cảnh khi chạy nhiều luồng).
 - Tải video bằng link gốc; nếu Flow không cho tải thẳng thì tool **bấm nút "Tải xuống" → "720p – Kích thước gốc"** của Flow giống như bạn tự tải.
 - Địa chỉ Flow cũ (labs.google) tự đổi sang **flow.google.com**. Ở trang chủ Flow, tool tự mở tab "Dự án" rồi bấm "Dự án mới"; không còn gõ nhầm prompt vào ô trên trang chủ.
-- Lưu ý: mẫu mặc định của Flow hiện là **Omni 1.2 Flash (clip 4 giây, 12 tín dụng)**. Muốn clip 8 giây như Veo, hãy chọn mẫu Veo trong ô chọn mẫu của Flow trước khi bấm BẮT ĐẦU.
+- Lưu ý: mẫu mặc định của Flow hiện là **Omni 1.2 Flash (clip 4 giây, 12 tín dụng)**. Muốn clip 8 giây như Veo, vào cài đặt khung trò chuyện Flow, mục "Chế độ mặc định cho video" chọn **Veo 3.1 - Lite** (đã kiểm chứng trên máy thật: 2/2 cảnh, clip 8 giây 720p có tiếng, đúng cảnh).
 
 ## v1.0.12 (sửa lỗi từ lần chạy thật trên máy Windows, 12/2026)
 - **Giọng Vbee:** gói tài khoản không có đọc nhanh (Vbee báo "This feature is not supported in user package") → tool tự chuyển sang đọc Batch và nhớ cho tài khoản này, không báo lỗi nữa.
