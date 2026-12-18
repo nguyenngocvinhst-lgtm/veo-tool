@@ -880,10 +880,15 @@ class MainWindow(QMainWindow):
         self.st_narr = QCheckBox("Thuyết minh"); self.st_narr.setChecked(True)
         self.st_nlang = QComboBox(); self.st_nlang.addItems(["Tiếng Việt", "English"])
         self.st_dialog = QCheckBox("Có lời thoại")
+        from .viral import choices as viral_choices
+        self.st_viral = QComboBox(); self.st_viral.addItems(viral_choices()); self.st_viral.setMaxVisibleItems(22)
+        self.st_viral.setToolTip("20 công thức video viral (nguồn: skill viral-video-script của Nghề Content). "
+                                 "Bật thì AI viết 3-5 câu mở đầu 3 giây, cảnh cuối có câu kéo bình luận, "
+                                 "lưu KichBan_viral.txt")
         for x in (self.st_n, self.st_plang, self.st_dialog):
             r.addWidget(x)
         f.addRow("Cấu hình:", r)
-        rn = QHBoxLayout(); rn.addWidget(self.st_narr); rn.addWidget(self.st_nlang); rn.addStretch()
+        rn = QHBoxLayout(); rn.addWidget(self.st_narr); rn.addWidget(self.st_nlang); rn.addWidget(self.st_viral, 1)
         f.addRow("", rn)
         r2 = QHBoxLayout()
         self.st_extra = QLineEdit(); self.st_extra.setPlaceholderText("Yêu cầu thêm (không bắt buộc)")
@@ -942,7 +947,8 @@ class MainWindow(QMainWindow):
                             scenes=self.st_n.value(), seconds=self.s.duration, aspect=self.s.aspect,
                             prompt_lang="English" if self.st_plang.currentIndex() == 0 else "Vietnamese",
                             narration_lang=self.st_nlang.currentText(), narration=self.st_narr.isChecked(),
-                            dialogue=self.st_dialog.isChecked(), extra=self.st_extra.text().strip())
+                            dialogue=self.st_dialog.isChecked(), extra=self.st_extra.text().strip(),
+                            viral=self.st_viral.currentText())
         model = self.st_model.currentText().strip()
         self.studio_stop = False
         self.st_btn.setEnabled(False); self.st_stop.setEnabled(True)
@@ -968,6 +974,8 @@ class MainWindow(QMainWindow):
             if (folder / "Narration.srt").exists():
                 self.nr_srt.setText(str(folder / "Narration.srt"))
             msg = f"Đã tạo {len(res.prompts)} prompt · đã lưu PROMPTS + thuyết minh .srt vào {folder}"
+            if res.viral:
+                msg += " · Công thức viral + câu mở đầu: xem KichBan_viral.txt"
             if res.characters:
                 msg += (" · Nhân vật cố định (chèn nguyên văn vào mọi cảnh, xem NhanVat.txt): "
                         + ", ".join(c["name"] for c in res.characters))

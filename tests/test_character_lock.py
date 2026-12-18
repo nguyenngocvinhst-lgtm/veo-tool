@@ -123,3 +123,29 @@ def test_missing_beats_are_asked_again(monkeypatch):
     assert any("MORE beats" in c for c in fm.calls)
     assert "3. c" in fm.calls[-1]  # cảnh 3 dùng ý cảnh Gemini viết thêm, không phải câu lấp
     assert not any("⚠" in m for m in logs)
+
+
+def test_viral_formula_rules_and_script_file(monkeypatch, tmp_path):
+    from veo_tool import viral
+    assert len(viral.FORMULAS) == 20 and viral.rules(viral.OFF) == ""
+    monkeypatch.setenv("VEO_FAKE", "1")
+    st = prompt_studio.PromptStudio(Settings(), "x")
+    seen = {}
+    orig = st._ask
+
+    def spy(system, user, schema, log=lambda m: None):
+        seen.setdefault("system", system); seen.setdefault("schema", schema)
+        return orig(system, user, schema, log)
+    st._ask = spy
+    req = prompt_studio.StudioRequest(idea="bánh tráng trộn", template_name="x", style_guide="y", scenes=2,
+                                      viral="3. Lợi ích phút chót")
+    res = st.run(req, log=lambda m: None)
+    assert "Lợi ích phút chót" in seen["system"] and "first 3 seconds" in seen["system"]
+    assert "hooks" in seen["schema"]["properties"]
+    res.save(tmp_path, 8)
+    txt = (tmp_path / "KichBan_viral.txt").read_text(encoding="utf-8")
+    assert "CÂU MỞ ĐẦU" in txt and "Bạn chọn A hay B?" in txt
+    # Tắt thì không đổi gì
+    res2 = prompt_studio.PromptStudio(Settings(), "x").run(
+        prompt_studio.StudioRequest(idea="x", template_name="x", style_guide="y", scenes=1), log=lambda m: None)
+    assert res2.viral == {}

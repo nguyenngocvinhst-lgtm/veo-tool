@@ -10,6 +10,7 @@ from typing import Callable
 
 from .config import Settings
 from .samples import load_samples
+from . import viral
 
 # Gemini 2.5 đã ngừng ngày 20/10/2026. Model đầu tiên là mặc định; lỗi "không tìm thấy model" sẽ tự thử model kế tiếp.
 # v0.9.2: mặc định dòng Flash-Lite có Free Tier; dùng API key miễn phí thì chỉ thử các model Flash miễn phí.
@@ -30,6 +31,7 @@ class StudioRequest:
     narration: bool = True
     dialogue: bool = False
     extra: str = ""
+    viral: str = ""  # lựa chọn trong viral.choices(); rỗng = không dùng
 
 
 @dataclass
@@ -39,6 +41,7 @@ class StudioResult:
     characters: list = field(default_factory=list)
     locations: list = field(default_factory=list)  # [{"id": "B01", "look": ...}] bối cảnh cố định
     genre: str = ""
+    viral: dict = field(default_factory=dict)  # {"formula", "hooks": [{"hook","why"}], "comment_bait"}
     scenes: list = field(default_factory=list)  # [{"prompt":..., "narration":...}]
 
     @property
@@ -58,6 +61,14 @@ class StudioResult:
         for i, s in enumerate(self.scenes, 1):
             (pdir / f"Scene_{i:03d}.txt").write_text(s["prompt"], encoding="utf-8")
         (folder / "prompts_all.txt").write_text("\n".join(self.prompts), encoding="utf-8")
+        if self.viral:
+            v = self.viral
+            hooks = "\n".join(f"{i}. {h.get('hook', '')}\n   → Vì sao giữ chân: {h.get('why', '')}"
+                              for i, h in enumerate(v.get("hooks") or [], 1))
+            (folder / "KichBan_viral.txt").write_text(
+                f"TÊN: {self.title}\nCÔNG THỨC: {v.get('formula', '')}\n\n"
+                f"CÂU MỞ ĐẦU (3 giây đầu, chọn 1; cảnh 1 đang dùng câu tốt nhất):\n{hooks}\n\n"
+                f"CÂU KÉO BÌNH LUẬN Ở CUỐI: {v.get('comment_bait', '')}\n", encoding="utf-8")
         if self.characters or self.locations:
             (folder / "NhanVat.txt").write_text(
                 f"LOẠI PHIM: {self.genre}\nPHONG CÁCH: {self.style_lock}\n\n"
@@ -128,8 +139,8 @@ def format_rules(samples: list[str], lang: str) -> str:
             f"{labels}. The last section lists the negatives: no subtitles, no on-screen text, no logos, no watermark.")
 
 
-def _schema_outline():
-    return {
+def _schema_outline(viral_on: bool = False):
+    s = {
         "type": "object",
         "properties": {
             "title": {"type": "string"},
@@ -144,6 +155,10 @@ def _schema_outline():
         },
         "required": ["title", "style_lock", "characters", "locations", "beats"],
     }
+    if viral_on:
+        s["properties"].update(viral.outline_fields())
+        s["required"] = s["required"] + ["formula", "hooks", "comment_bait"]
+    return s
 
 
 def _schema_scenes():
@@ -302,7 +317,8 @@ class PromptStudio:
         if samples:
             log(f"Dùng {len(samples)} prompt mẫu của danh mục «{req.template_name}»")
         system = SYSTEM.format(
-            format_rules=format_rules(samples, req.prompt_lang),
+            format_rules=format_rules(samples, req.prompt_lang) + (
+                "\n" + viral.rules(req.viral) if viral.rules(req.viral) else ""),
             seconds=req.seconds, aspect=req.aspect, prompt_lang=req.prompt_lang, narration_lang=req.narration_lang,
             words=words, style_lock_hint=req.style_guide or "decide one and keep it",
             dialogue_rule=("characters may speak ONE short line in quotes per scene" if req.dialogue
@@ -314,7 +330,10 @@ class PromptStudio:
             f"Create a title, a style_lock paragraph, the recurring characters (0-4; each 'look' is a "
             f"detailed fixed character sheet written in {req.prompt_lang}: {LOOK_HINT}), the recurring locations "
             f"(1-6, ids B01, B02…; {LOCATION_HINT}), and exactly {req.scenes} story beats with a strong hook in beat 1 "
-            f"and a satisfying ending."), _schema_outline(), log)
+            f"and a satisfying ending." + (
+                " Also give the viral formula used, 3-5 alternative 3-second hooks (beat 1 must use the best one) "
+                "and the end-of-video comment bait (the last beat must deliver it)." if viral.rules(req.viral) else "")),
+            _schema_outline(bool(viral.rules(req.viral))), log)
         beats = [str(b) for b in (outline.get("beats") or []) if str(b).strip()][:req.scenes]
         if len(beats) < req.scenes:  # Gemini trả thiếu ý cảnh: hỏi thêm phần còn thiếu thay vì lấp câu chung chung
             log(f"Gemini mới trả {len(beats)}/{req.scenes} ý cảnh, đang hỏi thêm…")
@@ -331,6 +350,11 @@ class PromptStudio:
             beats.append(f"Continue the story naturally (scene {len(beats) + 1})")
         res = StudioResult(title=outline.get("title", ""), style_lock=outline.get("style_lock", ""),
                            characters=outline.get("characters", []), genre=req.template_name)
+        if viral.rules(req.viral):
+            res.viral = {"formula": str(outline.get("formula", "")), "comment_bait": str(outline.get("comment_bait", "")),
+                         "hooks": [h for h in (outline.get("hooks") or []) if isinstance(h, dict)][:5]}
+            if res.viral["formula"]:
+                log(f"Công thức viral: {res.viral['formula']}")
         res.locations = [{"id": str(b.get("id", "")).strip(), "look": " ".join(str(b.get("look", "")).split())}
                          for b in (outline.get("locations") or []) if isinstance(b, dict) and str(b.get("id", "")).strip()]
         res.characters = [{"name": str(c.get("name", "")).strip(), "look": " ".join(str(c.get("look", "")).split())}
@@ -381,7 +405,9 @@ class PromptStudio:
             return {"beats": [f"more {i + 1}" for i in range(n)]}
         if "beats" in schema["properties"]:
             n = int(re.search(r"exactly (\d+) story beats", user).group(1))
-            return {"title": "Demo", "style_lock": "2D flat cartoon", "characters": [{"name": "Milo", "look": "orange cat, blue scarf"}],
+            extra = ({"formula": "3. Lợi ích phút chót", "comment_bait": "Bạn chọn A hay B?",
+                      "hooks": [{"hook": "Cận cảnh…", "why": "tò mò"}]} if "formula" in schema["properties"] else {})
+            return {**extra, "title": "Demo", "style_lock": "2D flat cartoon", "characters": [{"name": "Milo", "look": "orange cat, blue scarf"}],
                     "locations": [{"id": "B01", "look": "sunny garden, white fence on the left, apple tree in the centre"}],
                     "beats": [f"beat {i + 1}" for i in range(n)]}
         nums = re.findall(r"^(\d+)\. ", user, re.M)

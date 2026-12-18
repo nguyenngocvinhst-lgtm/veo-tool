@@ -1,5 +1,11 @@
 # Thay đổi
 
+## v1.0.7 (công thức video viral trong Prompt AI, 12/2026)
+- Tab Prompt AI có thêm ô **Công thức viral** (mặc định tắt). Có 20 công thức lấy đúng từ skill "viral-video-script" của Nghề Content mà bạn gửi (Câu hỏi đối lập lớn, Lợi ích phút chót, Lén lút, Đắt hay rẻ, Khổng lồ, Đi chợ…), hoặc chọn **AI tự chọn công thức hợp nhất**.
+- Khi bật: cảnh 1 là hình mạnh nhất cho 3 giây đầu; giữ tò mò tới cuối (để dở việc, cho người xem đoán); mỗi cảnh có âm thanh đặc trưng; cảnh cuối có câu kéo bình luận (cho chọn A hay B, hoặc kết mở); lời thuyết minh viết như nói chuyện.
+- Lưu thêm **KichBan_viral.txt**: công thức đã chọn và lý do, 3–5 câu mở đầu kèm dòng "vì sao giữ chân người xem", câu kéo bình luận.
+- Không áp dụng các phần chỉ dành cho quay điện thoại (chữ trên màn hình, CapCut, cảnh 1–3 giây) vì Veo tạo mỗi cảnh một đoạn liền.
+
 ## v1.0.6 (sửa lỗi theo bản phản biện độc lập + nhân vật đồng nhất, 12/2026)
 **Nhân vật đồng nhất giữa các cảnh (quan trọng nhất):**
 - **Nhân vật giữ nguyên giữa các cảnh:** trước đây AI chỉ được *dặn* tả lại nhân vật nên hay quên hoặc tả khác đi. Nay Prompt AI viết một **hồ sơ nhân vật chi tiết** (tuổi, dáng, khuôn mặt, tóc, màu da, MỘT bộ trang phục cố định với màu cụ thể, phụ kiện) và **tool tự chèn nguyên văn** hồ sơ đó vào mọi cảnh có nhân vật xuất hiện. Cảnh không có nhân vật thì không chèn. AI chỉ được gọi đúng tên (ví dụ "Mẹ", "Bé Bi"), không được tự đổi ngoại hình.

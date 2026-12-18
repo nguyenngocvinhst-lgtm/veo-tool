@@ -1,7 +1,7 @@
 {
-  "version": "1.0.6",
-  "notes": "Nhân vật đồng nhất: tự chèn nguyên văn hồ sơ nhân vật + bối cảnh cố định vào mọi cảnh; viết prompt theo mẫu thật của từng danh mục; sửa lỗi Flow gán nhầm cảnh và gửi trùng (mất credit 2 lần).",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.6.zip",
-  "sha256": "09290366965c760724ea2ef3f7bcb133bdeb6454376e254501413470802ff371",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.6.zip"
+  "version": "1.0.7",
+  "notes": "Prompt AI: thêm 20 công thức video viral (nguồn Nghề Content), 3-5 câu mở đầu 3 giây, câu kéo bình luận cuối video, lưu KichBan_viral.txt.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.7.zip",
+  "sha256": "8e55d6df226a1ca792997e2f671c3a6aa4a5792078f66169c6e42b573cd9d6af",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.7.zip"
 }
