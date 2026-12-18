@@ -1,5 +1,10 @@
 # Thay đổi
 
+## v1.0.3 (Flow tự kết nối lại, 12/2026)
+- **Sửa báo lỗi nhầm "Flow báo: Trang web này được bảo vệ…":** đó là dòng chữ reCAPTCHA / Chính sách quyền riêng tư của Google, không phải lỗi video. Tool bỏ qua các dòng chữ pháp lý này.
+- **Tự kết nối lại project:** nếu cửa sổ Flow bị chuyển sang trang khác (trang nâng cấp gói, trang chủ…), tool tự quay lại đúng project đang làm rồi tạo tiếp.
+- **Sửa lỗi "Locator.click: Timeout 30000ms":** khi có hộp thoại che ô nhập, tool bấm Esc để đóng rồi thử lại; báo lỗi bằng tiếng Việt và tự thử lại thay vì dừng.
+
 ## v1.0.2 (Flow tự phê duyệt + nhanh hơn, 12/2026)
 - **Sửa lỗi Flow hủy video "confirmation timed out":** Flow mới hỏi *"Bạn có muốn tôi bắt đầu tạo… 12 tín dụng không?"*. Tool nay **tự bấm "Luôn phê duyệt trong dự án"** (các cảnh sau Flow không hỏi lại), hoặc "Phê duyệt". Không bao giờ bấm "Từ chối". Nếu Flow vẫn hủy vì hết giờ xác nhận, tool nhận ra và tự gửi lại.
 - **Nhanh hơn, chất lượng giữ nguyên:** giãn cách giữa các lần gửi 6 → 3 giây; kiểm tra video xong mỗi 4 giây (trước 10 giây) nên tải về sớm hơn; nhiều cảnh chờ cùng lúc dùng chung 1 lần đọc trang Flow.

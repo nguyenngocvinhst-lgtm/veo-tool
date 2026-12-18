@@ -59,6 +59,7 @@ AGENT_PAGE = r"""<!doctype html><html><body>
 <div class="ait-root"><textarea placeholder="Hãy hỏi tôi bất cứ điều gì..." class="ait-selection-container"></textarea>
 <button type="submit" class="ait-send" aria-label="Create">x</button></div>
 <div id=grid><p>Bắt đầu tạo hoặc thả nội dung nghe nhìn</p></div>
+<div class=legal><span>Trang web này được bảo vệ bởi reCAPTCHA và áp dụng Chính sách quyền riêng tư cũng như Điều khoản dịch vụ của Google.</span></div>
 <div id=chat></div>
 <div id=menu></div>
 <div class="ProseMirror" role="textbox" contenteditable="true" aria-label="Bạn muốn tạo gì?" style="min-height:20px;border:1px solid"></div>

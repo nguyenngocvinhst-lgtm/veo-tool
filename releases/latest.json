@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
-  "notes": "Flow: tự bấm 'Luôn phê duyệt' khi Flow hỏi xác nhận credit (sửa lỗi video bị hủy 'confirmation timed out'); tạo nhanh hơn, chất lượng giữ nguyên.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.2.zip",
-  "sha256": "26ecf7e91374f00f9051ece695d77c860ceda330236abe88d017ee033475a8a2",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.2.zip"
+  "version": "1.0.3",
+  "notes": "Flow: bỏ qua dòng chữ reCAPTCHA bị báo nhầm là lỗi; tự quay lại project khi cửa sổ Flow bị chuyển trang; sửa lỗi Locator.click Timeout.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.3.zip",
+  "sha256": "9928b4b8ffc424fe6a9e0e7ca700583f98f3bff298e2293770fef38c4a9428ce",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.3.zip"
 }

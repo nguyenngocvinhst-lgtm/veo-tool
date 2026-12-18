@@ -465,6 +465,8 @@ _SCAN_JS = r"""
       if (!t || t.length > 400) continue;
       const low = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
       if (!errWords.some(w => low.includes(w))) continue;
+      // chữ pháp lý của trang (reCAPTCHA, Chính sách quyền riêng tư, Điều khoản) không phải lỗi video
+      if (/recaptcha|quyen rieng tu|privacy policy|terms of service|dieu khoan dich vu|duoc bao ve boi/.test(low)) continue;
       if (Array.from(n.children).some(c => (c.innerText || '').trim() === t)) continue;  // lấy phần tử trong cùng
       if (!n.dataset.veoErr) n.dataset.veoErr = String(++window.__veoErrSeq);
       errors.push({id: n.dataset.veoErr, text: t, ctx: tileText(n), before: before(n, 900)});
@@ -577,7 +579,21 @@ class FlowSession:
         self._check_login()
         box = self._first_visible("prompt_box", 8)
         if box:
+            if "/project/" in self.page.url:
+                self.project_url = self.page.url  # nhớ project đang dùng để tự quay lại
             return box
+        # trang Flow đã bị chuyển đi (vd trang nâng cấp gói, trang chủ) → tự quay lại project đang làm
+        if getattr(self, "project_url", "") and self.page.url != self.project_url:
+            try:
+                self.page.goto(self.project_url, wait_until="domcontentloaded", timeout=60000)
+                self.page.wait_for_timeout(4000)
+                self.page.evaluate(_CAPTURE_JS)
+                self._check_login()
+                box = self._first_visible("prompt_box", 20)
+                if box:
+                    return box
+            except Exception:
+                pass
         btn = self._first_visible("new_project_button", 3)
         if btn:
             btn.click()
@@ -663,7 +679,19 @@ class FlowSession:
         page.wait_for_timeout(2500)
 
     def _fill_prompt(self, box, text: str):
-        box.click()
+        try:
+            box.click(timeout=8000)
+        except Exception:
+            # có hộp thoại / trang nâng cấp che ô nhập: đóng nó rồi thử lại
+            for _ in range(2):
+                self.page.keyboard.press("Escape")
+                self.page.wait_for_timeout(500)
+            box = self._ensure_project()
+            try:
+                box.click(timeout=8000, force=True)
+            except Exception:
+                raise RuntimeError("Ô nhập prompt trên Flow đang bị che (hộp thoại / trang khác đang mở). "
+                                   "Tool sẽ thử lại; nếu vẫn lỗi hãy đóng hộp thoại trong cửa sổ Flow.")
         try:
             box.fill(text)
         except Exception:
