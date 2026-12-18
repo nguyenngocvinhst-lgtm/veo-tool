@@ -82,6 +82,7 @@ def test_builtin_sample_from_user_package_is_used(monkeypatch):
     assert len(s) == 3 and all("BỐI CẢNH:" in x and "YÊU CẦU CUỐI:" in x for x in s)
     res, fm = _run(monkeypatch, tpl="Hoạt hình 2D tài liệu")
     assert "EXACTLY the same format" in fm.systems[0] and s[0] in fm.systems[0]
+    assert "do NOT write that sentence" in fm.systems[0]  # không lặp đoạn phong cách 2 lần
 
 
 def test_user_sample_file_overrides(monkeypatch, tmp_path):

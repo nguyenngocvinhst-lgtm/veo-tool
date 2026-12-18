@@ -133,7 +133,9 @@ def format_rules(samples: list[str], lang: str) -> str:
         return ("SAMPLE PROMPTS FOR THIS NICHE (provided by the user). Write every scene prompt in EXACTLY the same "
                 "format as these samples: same section labels in the same order, same level of detail, same length, "
                 "same kind of camera, sound and final-requirement wording. Copy the FORMAT, never copy their story "
-                "content:\n" + ex)
+                "content. EXCEPTION: if a sample opens with a general style/format sentence before its first "
+                "labelled section, do NOT write that sentence; the tool adds the style lock, characters and "
+                "location automatically. Start each scene prompt directly with the first labelled section:\n" + ex)
     labels = DEFAULT_FORMAT.get(lang, DEFAULT_FORMAT["English"])
     return ("Write each scene prompt as labelled sections in this order, each label in capitals followed by a colon: "
             f"{labels}. The last section lists the negatives: no subtitles, no on-screen text, no logos, no watermark.")
@@ -229,7 +231,7 @@ def compose_prompt(body: str, style_lock: str, chars: list[dict], lang: str = "E
     if not parts:
         return body
     parts = [x if x.rstrip().endswith((".", "!", "?")) else x.rstrip() + "." for x in parts]
-    # Phần RIÊNG của cảnh đứng đầu: Flow nhận diện cảnh theo đoạn đầu prompt, nên các cảnh không được trùng phần đầu.
+    # Phần RIÊNG của cảnh đứng đầu để Veo đọc nội dung cảnh trước, phần cố định (phong cách, nhân vật, bối cảnh) theo sau.
     head = body if body.endswith((".", "!", "?")) else body + "."
     return " ".join([f"{sc_lbl}: {head}"] + parts)
 

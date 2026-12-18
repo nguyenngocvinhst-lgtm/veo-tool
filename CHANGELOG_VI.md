@@ -1,5 +1,8 @@
 # Thay đổi
 
+## v1.0.9 (Prompt AI không lặp đoạn phong cách, 12/2026)
+- Khi danh mục có prompt mẫu (ví dụ "Hoạt hình 2D tài liệu"), AI không còn chép câu phong cách ở đầu mẫu vào từng cảnh nữa, vì tool đã tự chèn phong cách, nhân vật và bối cảnh. Prompt gọn hơn, không bị lặp 2 lần.
+
 ## v1.0.8 (nút Dừng rõ ràng + chống trừ credit 2 lần, 12/2026)
 - **Nút ■ Dừng** giờ hỏi rõ 3 lựa chọn: **⏹ DỪNG NGAY** (dừng liền; video đã gửi vẫn được tạo xong trên trang Flow, bạn tải trong cửa sổ Flow), **⏳ Chờ xong rồi dừng** (không gửi thêm, tải nốt video đang tạo), **Tiếp tục chạy**.
 - Dừng ngay không còn phải chờ trình duyệt Flow; các lượt gửi đang xếp hàng bị bỏ (không gửi thêm lên Flow).
