@@ -414,6 +414,69 @@ class JoinDialog(QDialog):
         super().reject()
 
 
+class OutputFolderDialog(QDialog):
+    """Hỏi nơi lưu video trước mỗi lượt chạy (chọn thư mục bất kỳ, hoặc tạo thư mục mới)."""
+
+    def __init__(self, folder: str, count: int, ask_again: bool, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Chọn nơi lưu video")
+        self.setMinimumWidth(620)
+        v = QVBoxLayout(self)
+        lb = QLabel(f"<b>Lưu {count} video của lượt này vào thư mục:</b>")
+        v.addWidget(lb)
+        self.edit = QLineEdit(folder)
+        v.addWidget(self.edit)
+        row = QHBoxLayout()
+        b1 = QPushButton("📁 Chọn thư mục khác..."); b1.clicked.connect(self.pick)
+        b2 = QPushButton("➕ Tạo thư mục mới..."); b2.clicked.connect(self.new_folder)
+        b3 = QPushButton("📂 Mở thư mục"); b3.clicked.connect(self.open_dir)
+        for b in (b1, b2, b3):
+            row.addWidget(b)
+        row.addStretch()
+        v.addLayout(row)
+        self.cb = QCheckBox("Hỏi lại mỗi lần bấm BẮT ĐẦU (bỏ tick: luôn lưu vào thư mục ở ô 'Thư mục lưu video')")
+        self.cb.setChecked(ask_again)
+        v.addWidget(self.cb)
+        bb = QDialogButtonBox()
+        ok = bb.addButton("🚀 BẮT ĐẦU", QDialogButtonBox.AcceptRole); pill(ok, "violet")
+        bb.addButton("Hủy", QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self._ok); bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+
+    def pick(self):
+        d = QFileDialog.getExistingDirectory(self, "Chọn thư mục lưu video", self.edit.text())
+        if d:
+            self.edit.setText(d)
+
+    def new_folder(self):
+        from PySide6.QtWidgets import QInputDialog
+        import time as _t
+        name, ok = QInputDialog.getText(self, "Tạo thư mục mới", "Tên thư mục mới (tạo bên trong thư mục đang chọn):",
+                                        text=_t.strftime("Video_%Y-%m-%d_%H%M"))
+        name = (name or "").strip().strip("\\/")
+        if ok and name:
+            bad = '<>:"|?*'
+            name = "".join("_" if c in bad else c for c in name)
+            self.edit.setText(str(Path(self.edit.text().strip() or Path.home()) / name))
+
+    def open_dir(self):
+        d = Path(self.edit.text().strip())
+        if d.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
+
+    def _ok(self):
+        d = self.edit.text().strip()
+        if not d:
+            QMessageBox.warning(self, "Thiếu thư mục", "Hãy chọn thư mục lưu video")
+            return
+        try:
+            Path(d).mkdir(parents=True, exist_ok=True)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Không tạo được thư mục", f"{d}\n{e}")
+            return
+        self.accept()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -577,7 +640,10 @@ class MainWindow(QMainWindow):
             x.currentIndexChanged.connect(self.update_cost)
         self.out_edit = QLineEdit(self.s.output_dir)
         bo = QPushButton("📁"); bo.clicked.connect(self.pick_output)
-        r2 = QHBoxLayout(); r2.addWidget(self.out_edit); r2.addWidget(bo)
+        self.cb_ask_out = QCheckBox("Hỏi mỗi lần"); self.cb_ask_out.setChecked(self.s.ask_output_dir)
+        self.cb_ask_out.setToolTip("Tick: mỗi lần bấm BẮT ĐẦU sẽ hỏi lưu video vào thư mục nào")
+        self.cb_ask_out.toggled.connect(lambda v: (setattr(self.s, "ask_output_dir", v), self.s.save()))
+        r2 = QHBoxLayout(); r2.addWidget(self.out_edit); r2.addWidget(bo); r2.addWidget(self.cb_ask_out)
         bs = QPushButton("⚙ CÀI ĐẶT"); pill(bs, "cyan"); bs.clicked.connect(self.open_settings)
         self.cost_lbl = QLabel()
         f.addRow("Model:", self.cb_model)
@@ -1409,6 +1475,8 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Thư mục lưu video", self.out_edit.text())
         if d:
             self.out_edit.setText(d)
+            self.s.output_dir = d
+            self.s.save()  # nhớ ngay cho lần mở tool sau
 
     def open_settings(self):
         dlg = SettingsDialog(self.s, self)
@@ -1457,6 +1525,8 @@ class MainWindow(QMainWindow):
             self.send_to_video()
             prompts = self.current_prompts()
         mode = ["text", "text", "image", "startend", "character"][self.tabs.currentIndex()]
+        if not self._ask_output_dir(len(prompts)):
+            return
         try:
             jobs = build_jobs(mode, prompts, self.s,
                               images=self.img_list.paths if mode == "image" else self.se_start.paths,
@@ -1478,6 +1548,21 @@ class MainWindow(QMainWindow):
         for j in jobs:
             self._add_row(j)
         self._run(jobs)
+
+    def _ask_output_dir(self, count: int) -> bool:
+        """Trước mỗi lượt: cho chọn nơi lưu video (nhớ cho lần sau)."""
+        if not self.s.ask_output_dir or os.environ.get("VEO_FAKE") == "1":
+            return True
+        dlg = OutputFolderDialog(self.out_edit.text().strip() or self.s.output_dir, count, True, self)
+        if not dlg.exec():
+            return False
+        d = dlg.edit.text().strip()
+        self.out_edit.setText(d)
+        self.s.output_dir = d
+        self.s.ask_output_dir = dlg.cb.isChecked()
+        self.cb_ask_out.setChecked(self.s.ask_output_dir)
+        self.s.save()
+        return True
 
     def _ask_existing(self, jobs) -> bool:
         """Thư mục đã có video trùng tên (Scene_001.mp4…): hỏi bỏ qua hay tạo mới, tránh 'Bỏ qua' cả loạt mà không biết."""

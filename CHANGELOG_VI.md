@@ -1,5 +1,10 @@
 # Thay đổi
 
+## v1.0.5 (chọn nơi lưu video trước mỗi lượt, 12/2026)
+- Bấm **🚀 BẮT ĐẦU** là hiện hộp **Chọn nơi lưu video**: giữ thư mục cũ, **📁 Chọn thư mục khác…** (ổ D, E, USB… tùy ý) hoặc **➕ Tạo thư mục mới…** (tự đặt tên theo ngày giờ, sửa được). Thư mục được nhớ cho lần sau.
+- Không muốn bị hỏi: bỏ tick **"Hỏi mỗi lần"** cạnh ô Thư mục lưu video (tick lại bất cứ lúc nào).
+- Chọn thư mục bằng nút 📁 giờ được lưu ngay, mở lại tool vẫn còn.
+
 ## v1.0.4 (chạy nhiều luồng Flow ổn định hơn, 12/2026)
 - **Sửa "Locator.click: Timeout 30000ms" khi chạy 3–4 luồng:** khi Flow đang trả lời cảnh trước, ô nhập tạm bận. Tool nay chờ ô nhập rảnh (tối đa 90 giây, tự bấm Esc nếu có hộp thoại) rồi mới gửi; nếu vẫn không được thì **tự thử lại**, không đánh Lỗi ngay.
 

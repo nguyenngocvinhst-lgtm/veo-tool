@@ -39,6 +39,7 @@ class Settings:
     negative_prompt: str = ""
     output_dir: str = str(Path.home() / "Videos" / "VeoTool")
     file_prefix: str = "Scene_"
+    ask_output_dir: bool = True  # hỏi nơi lưu video mỗi lần bấm BẮT ĐẦU
     concurrency: int = 5  # số luồng chạy song song (giống Veo3 Go: 5 luồng)
     max_retries: int = 3
     skip_existing: bool = True

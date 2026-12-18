@@ -1,7 +1,7 @@
 {
-  "version": "1.0.4",
-  "notes": "Chạy 3–4 luồng Flow ổn định hơn: chờ ô nhập rảnh rồi mới gửi, tự thử lại thay vì báo lỗi Locator.click Timeout.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.4.zip",
-  "sha256": "d60ef9588cbd2bc335467775483140d952c69e27fcc3b6160e8a3bcfd8a8cd1b",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.4.zip"
+  "version": "1.0.5",
+  "notes": "Chọn nơi lưu video trước mỗi lượt (thư mục bất kỳ hoặc tạo mới). Gồm mọi sửa lỗi Flow: tự phê duyệt credit, tự quay lại project, chạy 3–4 luồng ổn định.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.5.zip",
+  "sha256": "acdef563cb761fbfb3bbb000d8cec80069ede0a5ccecb0f981aae85903a47b42",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.5.zip"
 }
