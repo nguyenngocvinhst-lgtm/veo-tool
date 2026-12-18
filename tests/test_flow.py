@@ -129,3 +129,62 @@ def test_approval_timeout_is_error():
     sel = fc.DEFAULT_SELECTORS
     msg = "The generation was cancelled because the confirmation timed out, and no credits were spent."
     assert fc.classify_failure(msg, sel) == "error"
+
+
+STYLE = ("Pixar-like 3D animation, soft global illumination, vibrant color palette with warm undertones, expressive "
+         "character faces with large emotive eyes, rounded character designs, and detailed textures. ")
+END = " no subtitles, no on-screen text, no logos, no watermark."
+SHARED = [STYLE + "Living room, a boy plays a video game on the sofa, medium shot." + END,
+          STYLE + "Kitchen, mother cooks noodles and smiles at the camera, close-up." + END,
+          STYLE + "Garden, father waters the flowers in the morning sun, wide shot." + END,
+          STYLE + "Bedroom, grandmother reads a story book by lamp light, close-up." + END]
+
+
+def test_unique_snippet():
+    snips = [fc.unique_snippet(p, SHARED) for p in SHARED]
+    assert len(set(snips)) == 4
+    for s, p in zip(snips, SHARED):
+        assert s in fc.norm(p) and sum(s in fc.norm(q) for q in SHARED) == 1
+
+
+@pytest.mark.parametrize("mode,parallel,port", [("agent", 3, 9427), ("both", 3, 9428), ("dom", 2, 9429)])
+def test_flow_shared_style_prefix(tmp_path, mode, parallel, port):
+    """Prompt Xưởng Prompt chung đoạn phong cách dài ở đầu + câu chung ở cuối: không được gán nhầm video."""
+    jobs, _ = _run(mode, SHARED, parallel, tmp_path, port)
+    _check(jobs)
+
+
+def test_owner_with_shared_prefix():
+    """Video nằm ngay sau prompt cảnh 1 phải thuộc cảnh 1, kể cả khi 3 prompt chung 40 ký tự đầu."""
+    s = fc.FlowSession()
+    s.prepare_batch(SHARED[:3])
+    ops = []
+    for p in SHARED[:3]:
+        o = {"prompt": p, "snip": fc.unique_snippet(p, s.batch_prompts), "state": "running"}
+        ops.append(o)
+    s.history = list(ops)
+    for i, p in enumerate(SHARED[:3]):
+        assert s._owner({"text": "", "before": "user: " + p + " bot: day la video cua ban"}) is ops[i]
+        assert s._owner({"text": p}) is ops[i]
+
+
+def test_worker_never_resubmits_started_job():
+    """Gửi đã bắt đầu thì chờ tới xong (không báo lỗi để gửi lại); việc chưa chạy thì hủy hẳn khỏi hàng đợi."""
+    w = fc._Worker()
+    ran = []
+
+    def slow(tag, secs):
+        time.sleep(secs)
+        ran.append(tag)
+        return tag
+
+    import threading as th
+    res = {}
+    t1 = th.Thread(target=lambda: res.setdefault("a", w.call(slow, "a", 1.5, timeout=0.3, wait_if_started=True)))
+    t1.start()
+    time.sleep(0.1)
+    with pytest.raises(RuntimeError, match="chưa gửi"):
+        w.call(slow, "b", 0.1, timeout=0.3, wait_if_started=True)  # đang xếp hàng sau "a" → hủy
+    t1.join()
+    time.sleep(0.5)
+    assert res["a"] == "a" and ran == ["a"], ran  # "b" không bao giờ chạy

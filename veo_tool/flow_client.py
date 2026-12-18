@@ -18,6 +18,7 @@ import itertools
 import json
 import os
 import queue
+from concurrent.futures import TimeoutError as FutureTimeout
 import re
 import shutil
 import socket
@@ -127,6 +128,23 @@ def norm(s: str) -> str:
 
 def snippet(prompt: str, n: int = 40) -> str:
     return norm(prompt)[:n]
+
+
+def unique_snippet(prompt: str, others, n: int = 40) -> str:
+    """Đoạn chữ 40 ký tự CHỈ có trong prompt này (không có trong các prompt khác cùng lượt).
+    Prompt từ Xưởng Prompt có chung đoạn phong cách ở đầu và câu "no subtitles…" ở cuối, nên không thể nhận diện
+    bằng 40 ký tự đầu. Tìm từ cuối về đầu: đoạn gần cuối nằm sát video nhất trên trang."""
+    p = norm(prompt)
+    if len(p) <= n:
+        return p
+    others = [o for o in {norm(x) for x in others} if o and o != p]
+    if not others:
+        return p[:n]
+    for start in range(len(p) - n, -1, -5):
+        w = p[start:start + n]
+        if not any(w in o for o in others):
+            return w
+    return p[:n]  # prompt trùng hẳn với prompt khác: không phân biệt được
 
 
 _URL_RE = re.compile(r"https?://[^\s\"'\\<>)\]]+")
@@ -353,12 +371,19 @@ class _Worker:
                 except BaseException as e:  # noqa: BLE001
                     fut.set_exception(e)
 
-    def call(self, fn, *args, timeout: float = 600):
+    def call(self, fn, *args, timeout: float = 600, wait_if_started: bool = False):
         if threading.current_thread() is self.t:
             return fn(*args)
         fut: Future = Future()
         self.q.put((fn, args, fut))
-        return fut.result(timeout=timeout)
+        try:
+            return fut.result(timeout=timeout)
+        except FutureTimeout:
+            if fut.cancel():  # chưa kịp chạy: bỏ khỏi hàng đợi, chưa gửi gì lên Flow
+                raise RuntimeError(f"Trình duyệt Flow bận quá {int(timeout)} giây (chưa gửi), sẽ thử lại") from None
+            if wait_if_started:
+                return fut.result()  # đang chạy dở: chờ cho xong
+            raise RuntimeError(f"Trình duyệt Flow phản hồi chậm (quá {int(timeout)} giây)") from None
 
 
 _CAPTURE_JS = r"""
@@ -396,6 +421,18 @@ _CAPTURE_JS = r"""
 """
 
 # liệt kê mọi video trên trang + chữ của "ô" chứa nó + chữ đứng NGAY TRƯỚC nó (khung trò chuyện: prompt ở bong bóng trước)
+_MARK_OLD_JS = r"""
+(errWords) => {
+  for (const n of document.querySelectorAll('div, span, p')) {
+    const t = (n.innerText || n.textContent || '').trim();
+    if (!t || t.length > 400) continue;
+    const low = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+    if (errWords.some(w => low.includes(w))) n.dataset.veoOld = '1';
+  }
+  return true;
+}
+"""
+
 _APPROVE_JS = r"""
 (arg) => {
   const want = arg.texts.map(s => s.trim().toLowerCase());
@@ -414,6 +451,14 @@ _APPROVE_JS = r"""
     if (Array.from(n.children).some(c => (c.innerText || '').trim().toLowerCase() === t)) continue;  // lấy phần tử trong cùng
     if (n.dataset.veoApproved || !vis(n) || ignored(n)) continue;
     if (n.closest('[disabled], [aria-disabled=true]')) continue;
+    // chỉ bấm nút thuộc câu hỏi xác nhận credit / tín dụng
+    let a = n, near = false;
+    for (let i = 0; i < 8 && a; i++, a = a.parentElement) {
+      const tx = (a.innerText || '').toLowerCase();
+      if (tx.length > 3000) break;
+      if (/tín dụng|tin dung|credit/.test(tx)) { near = true; break; }
+    }
+    if (!near) continue;
     found.push({n, k});
   }
   if (!found.length) return false;
@@ -465,6 +510,7 @@ _SCAN_JS = r"""
       if (!t || t.length > 400) continue;
       const low = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
       if (!errWords.some(w => low.includes(w))) continue;
+      if (n.dataset.veoOld) continue;
       // chữ pháp lý của trang (reCAPTCHA, Chính sách quyền riêng tư, Điều khoản) không phải lỗi video
       if (/recaptcha|quyen rieng tu|privacy policy|terms of service|dieu khoan dich vu|duoc bao ve boi/.test(low)) continue;
       if (Array.from(n.children).some(c => (c.innerText || '').trim() === t)) continue;  // lấy phần tử trong cùng
@@ -508,6 +554,8 @@ class FlowSession:
         self.url_fail: dict[str, int] = {}
         self._ids = itertools.count(1)
         self._refresh_lock = threading.Lock()
+        self.batch_prompts: list[str] = []   # mọi prompt của lượt đang chạy (để chọn đoạn nhận diện không trùng)
+        self.last_abandon = 0.0
         self._last_refresh = 0.0
 
     # ----- kết nối (chạy trên luồng worker) -----
@@ -545,6 +593,10 @@ class FlowSession:
                 pass
         self.page.wait_for_timeout(3000)
         self.page.evaluate(_CAPTURE_JS)
+        try:  # lỗi có sẵn trên trang từ trước (kể cả đang khuất) → không tính cho cảnh mới
+            self.page.evaluate(_MARK_OLD_JS, self.sel["error_words"] + self.sel["policy_words"])
+        except Exception:
+            pass
 
     def _check_login(self):
         u = self.page.url
@@ -721,7 +773,9 @@ class FlowSession:
         if req.image:
             self._upload_image(req.image)
             box = self._first_visible("prompt_box", 10) or box
-        prefix = getattr(self.s, "flow_prompt_prefix", self.sel.get("prompt_prefix", ""))
+        prefix = getattr(self.s, "flow_prompt_prefix", None)
+        if prefix is None or prefix == DEFAULT_SELECTORS["prompt_prefix"]:
+            prefix = self.sel.get("prompt_prefix", "")  # sửa được trong flow_selectors.json
         self._fill_prompt(box, (prefix or "") + req.prompt)
         self.page.wait_for_timeout(400)
         btn = self._first_visible("submit_button", 3)
@@ -813,7 +867,8 @@ class FlowSession:
                 o["state"], o["error"] = "error", f"Flow báo: {e['text'].splitlines()[0][:200]}"
         # 3) không khớp được theo chữ: video mới (đã hiện > 8 giây, không thuộc cảnh nào) giao cho cảnh gửi sớm nhất
         pending = sorted([o for o in self.ops if o["state"] == "running"], key=lambda o: o["t"])
-        if pending:
+        # chỉ đoán khi đúng 1 cảnh đang chờ và không có cảnh nào vừa bị bỏ dở (tránh nhận video của cảnh khác)
+        if len(pending) == 1 and time.time() - self.last_abandon > 1800:
             fresh = sorted([v for v in scan["videos"] if v["src"] not in self.claimed and v["src"] not in self.bad_urls
                             and v["src"] not in pending[0]["baseline"]
                             and (self._owner(v) or {}).get("state") != "running"
@@ -840,20 +895,20 @@ class FlowSession:
         if not self.history:
             return None
         tile = norm(item.get("text") or item.get("ctx") or "")
-        hits = {o["snip"][:30] for o in self.history if o["snip"][:30] and o["snip"][:30] in tile}
+        hits = {o["snip"] for o in self.history if o["snip"] and o["snip"] in tile}
         if len(hits) == 1:
             snip = hits.pop()
         else:
             b = norm(item.get("before") or "")
             best, snip = -1, None
             for o in self.history:
-                k = o["snip"][:30]
+                k = o["snip"]
                 pos = b.rfind(k) if k else -1
                 if pos > best:
                     best, snip = pos, k
             if snip is None:
                 return None
-        same = [o for o in self.history if o["snip"][:30] == snip]
+        same = [o for o in self.history if o["snip"] == snip]
         running = [o for o in same if o["state"] == "running"]
         return (running or same)[-1] if (running or same) else None
 
@@ -942,10 +997,12 @@ class FlowSession:
 
     # ----- API cho các luồng khác -----
     def submit(self, req: VideoRequest) -> dict:
-        op = {"id": next(self._ids), "prompt": req.prompt, "snip": snippet(req.prompt), "state": "running",
+        others = list(self.batch_prompts) + [o["prompt"] for o in self.history[-300:]]
+        op = {"id": next(self._ids), "prompt": req.prompt, "snip": unique_snippet(req.prompt, others), "state": "running",
               "t": time.time(), "baseline": set(), "candidates": [],
               "base_errors": set(), "net_baseline": set()}
-        return self.w.call(self._do_submit, req, op, timeout=300)
+        # đã bắt đầu gửi thì CHỜ TỚI XONG, không báo lỗi giữa chừng (tránh gửi lại → trừ credit 2 lần)
+        return self.w.call(self._do_submit, req, op, timeout=600, wait_if_started=True)
 
     def refresh(self):
         # nhiều cảnh cùng chờ: 1 lần đọc trang dùng chung cho tất cả trong 2 giây (đỡ tải, nhanh hơn)
@@ -963,10 +1020,16 @@ class FlowSession:
         return self.w.call(self._snapshot, folder, timeout=120)
 
     def forget(self, op):
+        if op.get("state") == "running":
+            self.last_abandon = time.time()  # cảnh bị bỏ dở: video của nó có thể hiện ra sau
+        op.pop("data", None)  # giải phóng RAM
         try:
             self.ops.remove(op)
         except ValueError:
             pass
+
+    def prepare_batch(self, prompts: list[str]):
+        self.batch_prompts = list(prompts)
 
 
 _session: FlowSession | None = None
@@ -999,6 +1062,9 @@ class FlowClient:
             raise NonRetryableError("Chế độ Flow hiện mới hỗ trợ Text to Video và Image to Video. "
                                     "Start-End và Nhân vật hãy dùng nguồn Google Cloud API.")
         return self.sess.submit(req)
+
+    def prepare_batch(self, prompts: list[str]):
+        self.sess.prepare_batch(prompts)
 
     @staticmethod
     def done(op) -> bool:

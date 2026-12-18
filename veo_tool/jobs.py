@@ -131,6 +131,8 @@ class Runner:
                     self._update(j, FAILED, f"Không kết nối được {where}: {e}")
                 return
             Path(self.s.output_dir).mkdir(parents=True, exist_ok=True)
+            if hasattr(client, "prepare_batch"):  # Flow: biết trước mọi prompt để nhận đúng video của từng cảnh
+                client.prepare_batch([j.prompt for j in jobs])
             chained = any(j.chain for j in jobs)
             by_index = {j.index: j for j in jobs}
             if chained:  # tuần tự để có ảnh cuối của cảnh trước

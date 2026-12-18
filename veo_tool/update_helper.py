@@ -86,18 +86,34 @@ def copy_item(src: Path, dst: Path) -> None:
         retry(shutil.copy2, src, dst)
 
 
+def _pip(python: str, app: Path, *args):
+    kw = {}
+    if os.name == "nt":
+        kw["creationflags"] = 0x08000000  # không hiện cửa sổ
+    return subprocess.run([python, "-m", "pip", "--disable-pip-version-check", *args],
+                          cwd=str(app), capture_output=True, text=True, **kw)
+
+
 def run_pip(python: str, app: Path) -> None:
     req = app / "requirements.txt"
     if not req.exists():
         return
     log("Cài/cập nhật thư viện (requirements.txt thay đổi)...")
-    kw = {}
-    if os.name == "nt":
-        kw["creationflags"] = 0x08000000  # không hiện cửa sổ
-    r = subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(req)],
-                       cwd=str(app), capture_output=True, text=True, **kw)
+    frozen = ""
+    try:
+        f = _pip(python, app, "freeze")
+        frozen = f.stdout if f.returncode == 0 else ""
+    except Exception:  # noqa: BLE001
+        pass
+    r = _pip(python, app, "install", "-q", "-r", str(req))
     log((r.stdout or "")[-2000:])
     if r.returncode != 0:
+        if frozen.strip():  # trả thư viện về đúng như trước khi cập nhật
+            log("Trả thư viện về như cũ...")
+            snap = Path(tempfile.mkdtemp(prefix="veotool_freeze_")) / "before.txt"
+            snap.write_text(frozen, encoding="utf-8")
+            back = _pip(python, app, "install", "-q", "-r", str(snap))
+            log(f"  pip trả lại: mã {back.returncode}")
         raise RuntimeError("Cài thư viện lỗi:\n" + (r.stderr or "")[-1500:])
 
 
@@ -192,7 +208,8 @@ def main(argv=None) -> int:
     LOG = cfg / "update_log.txt"
     log(f"=== Cập nhật Veo Tool từ v{a.old_version}: {a.zip}")
     result = {"ok": False, "old": a.old_version, "new": "", "message": "", "time": time.strftime("%Y-%m-%d %H:%M")}
-    if not wait_pid(a.pid):
+    exited = wait_pid(a.pid)
+    if not exited:
         result["message"] = "Tool chưa thoát hẳn sau 2 phút, đã hủy cập nhật. Hãy đóng tool rồi bấm Cập nhật lại."
         log(result["message"])
     else:
@@ -212,7 +229,7 @@ def main(argv=None) -> int:
         (cfg / "update_result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
-    if not a.no_relaunch:
+    if not a.no_relaunch and exited:  # tool cũ chưa thoát thì không mở thêm cửa sổ thứ 2
         try:
             relaunch(a.python, app)
         except Exception as e:  # noqa: BLE001

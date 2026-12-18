@@ -1,5 +1,14 @@
 # Thay đổi
 
+## v1.0.6 (sửa lỗi theo bản phản biện độc lập + nhân vật đồng nhất, 12/2026)
+**Sửa lỗi Flow nghiêm trọng:**
+- **Nhiều luồng không còn gán nhầm video vào cảnh khác.** Prompt Xưởng Prompt có chung đoạn phong cách dài ở đầu, bản cũ nhận diện cảnh bằng 40 ký tự đầu nên bị lẫn. Nay mỗi cảnh được nhận diện bằng đoạn chữ CHỈ cảnh đó có.
+- **Không bao giờ gửi trùng prompt (mất credit 2 lần):** đã bắt đầu gửi lên Flow thì tool chờ tới xong, không báo lỗi giữa chừng để gửi lại; yêu cầu chưa kịp gửi thì hủy hẳn khỏi hàng đợi.
+- Không nhận video "mồ côi" (của cảnh đã bỏ / tự tạo tay) cho cảnh khác; lỗi cũ có sẵn trên trang không bị tính cho cảnh mới.
+- Chỉ bấm "Phê duyệt" nằm trong câu hỏi trừ credit/tín dụng.
+**Ổn định:** khóa phiên bản thư viện đã kiểm thử; cập nhật lỗi khi cài thư viện thì trả thư viện về như cũ; trình cập nhật không mở cửa sổ tool thứ 2; đóng tool thoát ngay (không treo vài phút); giải phóng RAM video của cảnh bị bỏ; câu dặn đầu prompt sửa được trong flow_selectors.json.
+Thêm 6 bài kiểm thử (tổng 49 bài đều qua), có bài prompt chung đoạn đầu dài như Xưởng Prompt.
+
 ## v1.0.5 (chọn nơi lưu video trước mỗi lượt, 12/2026)
 - Bấm **🚀 BẮT ĐẦU** là hiện hộp **Chọn nơi lưu video**: giữ thư mục cũ, **📁 Chọn thư mục khác…** (ổ D, E, USB… tùy ý) hoặc **➕ Tạo thư mục mới…** (tự đặt tên theo ngày giờ, sửa được). Thư mục được nhớ cho lần sau.
 - Không muốn bị hỏi: bỏ tick **"Hỏi mỗi lần"** cạnh ô Thư mục lưu video (tick lại bất cứ lúc nào).

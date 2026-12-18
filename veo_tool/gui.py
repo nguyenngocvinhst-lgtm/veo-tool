@@ -1911,4 +1911,7 @@ def main():
         app.setWindowIcon(QIcon(str(ico)))
     w = MainWindow()
     w.show()
-    sys.exit(app.exec())
+    code = app.exec()
+    # thoát hẳn ngay, không chờ các luồng tạo video còn kẹt (tránh treo tiến trình vài phút, chặn bản cập nhật)
+    sys.stdout.flush() if sys.stdout else None
+    os._exit(code)
