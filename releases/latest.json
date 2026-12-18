@@ -1,7 +1,7 @@
 {
-  "version": "1.0.5",
-  "notes": "Chọn nơi lưu video trước mỗi lượt (thư mục bất kỳ hoặc tạo mới). Gồm mọi sửa lỗi Flow: tự phê duyệt credit, tự quay lại project, chạy 3–4 luồng ổn định.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.5.zip",
-  "sha256": "acdef563cb761fbfb3bbb000d8cec80069ede0a5ccecb0f981aae85903a47b42",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.5.zip"
+  "version": "1.0.6",
+  "notes": "Nhân vật đồng nhất: tự chèn nguyên văn hồ sơ nhân vật + bối cảnh cố định vào mọi cảnh; viết prompt theo mẫu thật của từng danh mục; sửa lỗi Flow gán nhầm cảnh và gửi trùng (mất credit 2 lần).",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.6.zip",
+  "sha256": "09290366965c760724ea2ef3f7bcb133bdeb6454376e254501413470802ff371",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.6.zip"
 }

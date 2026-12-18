@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from .config import Settings
+from .samples import load_samples
 
 # Gemini 2.5 đã ngừng ngày 20/10/2026. Model đầu tiên là mặc định; lỗi "không tìm thấy model" sẽ tự thử model kế tiếp.
 # v0.9.2: mặc định dòng Flash-Lite có Free Tier; dùng API key miễn phí thì chỉ thử các model Flash miễn phí.
@@ -35,11 +37,19 @@ class StudioResult:
     title: str = ""
     style_lock: str = ""
     characters: list = field(default_factory=list)
+    locations: list = field(default_factory=list)  # [{"id": "B01", "look": ...}] bối cảnh cố định
+    genre: str = ""
     scenes: list = field(default_factory=list)  # [{"prompt":..., "narration":...}]
 
     @property
     def prompts(self) -> list[str]:
         return [" ".join(s["prompt"].split()) for s in self.scenes]
+
+    def character_sheet(self) -> str:
+        return "\n".join(f"{c['name']}: {c['look']}" for c in self.characters)
+
+    def location_sheet(self) -> str:
+        return "\n".join(f"{b['id']}: {b['look']}" for b in self.locations)
 
     def save(self, folder: str | Path, seconds: int) -> Path:
         folder = Path(folder)
@@ -48,6 +58,11 @@ class StudioResult:
         for i, s in enumerate(self.scenes, 1):
             (pdir / f"Scene_{i:03d}.txt").write_text(s["prompt"], encoding="utf-8")
         (folder / "prompts_all.txt").write_text("\n".join(self.prompts), encoding="utf-8")
+        if self.characters or self.locations:
+            (folder / "NhanVat.txt").write_text(
+                f"LOẠI PHIM: {self.genre}\nPHONG CÁCH: {self.style_lock}\n\n"
+                "NHÂN VẬT (đã chèn nguyên văn vào mọi cảnh có mặt):\n" + (self.character_sheet() or "(không có)") +
+                "\n\nBỐI CẢNH CỐ ĐỊNH:\n" + (self.location_sheet() or "(không có)") + "\n", encoding="utf-8")
         if any(s.get("narration") for s in self.scenes):
             (folder / "Narration.srt").write_text(make_srt([s.get("narration", "") for s in self.scenes], seconds), encoding="utf-8")
         (folder / "project.json").write_text(json.dumps(self.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -79,12 +94,38 @@ def make_srt(lines: list[str], seconds: int) -> str:
 
 SYSTEM = """You are a senior AI-video director who writes production prompts for Google Veo 3.1.
 Rules for every scene prompt:
-- One continuous {seconds}-second shot, aspect ratio {aspect}. One clear action per scene.
-- Structure: STYLE · SETTING · SUBJECTS (re-describe recurring characters with the SAME exact visual description every time) · ACTION · CAMERA (shot size + movement) · LIGHTING/MOOD · AUDIO (ambient sounds/music{dialogue_rule}).
-- End each prompt with: no subtitles, no on-screen text, no logos, no watermark.
+- One continuous {seconds}-second shot, aspect ratio {aspect}. One clear action per scene, sized to fit {seconds} seconds.
+- CHARACTER CONSISTENCY IS CRITICAL. The tool automatically puts the style lock, the full character sheet
+  (fixed look of every character) and the fixed location description at the start of each scene prompt. So in the
+  scene prompt refer to each character ONLY by their exact name from the character sheet (same spelling, never
+  translate or replace it with "the mother", "the boy", "Mom"...). Do NOT describe or change their face, hair, body,
+  age or clothes, and never introduce new outfits, props worn on the body or new recurring characters.
+  Refer to a fixed location by its id (e.g. B01) and only add what is new in this shot.
 - Keep visual style identical across all scenes: {style_lock_hint}
+- Audio: {dialogue_rule}.
 - Write scene prompts in {prompt_lang}. Write narration in {narration_lang}, about {words} words per scene so it can be read within {seconds} seconds.
-- Avoid real celebrities, brands, gore and anything unsafe; Veo will block them."""
+- Avoid real celebrities, brands, gore and anything unsafe; Veo will block them.
+- If the niche style guide, the extra requirements or the sample prompts contradict a general rule above, follow
+  the niche / extra requirements / samples.
+{format_rules}"""
+
+# Cấu trúc mặc định lấy từ gói 90 cảnh mẫu của người dùng (Scene_001…Scene_090.txt)
+DEFAULT_FORMAT = {
+    "English": "SETTING, ACTION, CAMERA, MOTION & EFFECTS, AUDIO, FINAL REQUIREMENTS",
+    "Vietnamese": "BỐI CẢNH, HÀNH ĐỘNG, GÓC MÁY, CHUYỂN ĐỘNG VÀ HIỆU ỨNG, ÂM THANH, YÊU CẦU CUỐI",
+}
+
+
+def format_rules(samples: list[str], lang: str) -> str:
+    if samples:
+        ex = "\n".join(f"<sample {i}>\n{s}\n</sample {i}>" for i, s in enumerate(samples, 1))
+        return ("SAMPLE PROMPTS FOR THIS NICHE (provided by the user). Write every scene prompt in EXACTLY the same "
+                "format as these samples: same section labels in the same order, same level of detail, same length, "
+                "same kind of camera, sound and final-requirement wording. Copy the FORMAT, never copy their story "
+                "content:\n" + ex)
+    labels = DEFAULT_FORMAT.get(lang, DEFAULT_FORMAT["English"])
+    return ("Write each scene prompt as labelled sections in this order, each label in capitals followed by a colon: "
+            f"{labels}. The last section lists the negatives: no subtitles, no on-screen text, no logos, no watermark.")
 
 
 def _schema_outline():
@@ -94,10 +135,14 @@ def _schema_outline():
             "title": {"type": "string"},
             "style_lock": {"type": "string", "description": "One paragraph describing the fixed visual style for all scenes"},
             "characters": {"type": "array", "items": {"type": "object", "properties": {
-                "name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"]}},
+                "name": {"type": "string", "description": "Short unique name used in every scene"},
+                "look": {"type": "string", "description": LOOK_HINT}}, "required": ["name", "look"]}},
+            "locations": {"type": "array", "items": {"type": "object", "properties": {
+                "id": {"type": "string", "description": "B01, B02, ..."},
+                "look": {"type": "string", "description": LOCATION_HINT}}, "required": ["id", "look"]}},
             "beats": {"type": "array", "items": {"type": "string"}, "description": "One short line per scene"},
         },
-        "required": ["title", "style_lock", "characters", "beats"],
+        "required": ["title", "style_lock", "characters", "locations", "beats"],
     }
 
 
@@ -105,9 +150,73 @@ def _schema_scenes():
     return {
         "type": "object",
         "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
-            "prompt": {"type": "string"}, "narration": {"type": "string"}}, "required": ["prompt", "narration"]}}},
+            "prompt": {"type": "string"},
+            "characters": {"type": "array", "items": {"type": "string"},
+                           "description": "Exact names (from the character sheet) of the characters visible in this scene"},
+            "location": {"type": "string", "description": "Location id from the location sheet, or empty"},
+            "narration": {"type": "string"}}, "required": ["prompt", "characters", "narration"]}}},
         "required": ["scenes"],
     }
+
+
+LOOK_HINT = ("A fixed character sheet of 45-80 words, specific enough that every scene renders the SAME character: "
+             "species/ethnicity, age, height and body shape; face shape, eye colour and shape, eyebrows, nose; "
+             "hair (colour, length, style) or fur; skin tone; the ONE outfit worn in every scene with exact colours "
+             "and materials; shoes; signature accessories. No actions, no emotions, no scenery.")
+
+LOCATION_HINT = ("A fixed description of a recurring location, 25-50 words: layout (left/centre/right/background), "
+                 "key objects with colours and materials, time of day and light. No characters, no actions.")
+
+_LABELS = {
+    "English": ("Visual style (identical in every scene)", "Characters (keep EXACTLY this look, same face, hair and "
+                "outfit in every scene)", "Scene", "Fixed location"),
+    "Vietnamese": ("Phong cách hình ảnh (giống hệt ở mọi cảnh)", "Nhân vật (giữ ĐÚNG ngoại hình này, cùng khuôn mặt, "
+                   "tóc và trang phục ở mọi cảnh)", "Cảnh", "Bối cảnh cố định"),
+}
+
+
+def _mentioned(text: str, name: str) -> bool:
+    return bool(name) and re.search(r"(?<!\w)" + re.escape(name.lower()) + r"(?!\w)", text.lower()) is not None
+
+
+def scene_characters(characters: list[dict], scene: dict) -> list[dict]:
+    """Nhân vật có mặt trong cảnh: theo danh sách Gemini trả về, cộng thêm tên xuất hiện trong prompt."""
+    listed = scene.get("characters") or []
+    listed = [str(x).strip().lower() for x in listed if str(x).strip()] if isinstance(listed, list) else []
+    out = []
+    for c in characters:
+        name = str(c.get("name", "")).strip()
+        if name and (name.lower() in listed or _mentioned(str(scene.get("prompt", "")), name)):
+            out.append(c)
+    return out
+
+
+def scene_location(locations: list[dict], scene: dict) -> dict | None:
+    lid = str(scene.get("location") or "").strip().lower()
+    for b in locations:
+        if lid and str(b.get("id", "")).strip().lower() == lid:
+            return b
+    return None
+
+
+def compose_prompt(body: str, style_lock: str, chars: list[dict], lang: str = "English",
+                   location: dict | None = None) -> str:
+    """Ghép prompt cuối: phong cách + hồ sơ nhân vật (nguyên văn, giống hệt mọi cảnh) + bối cảnh cố định + nội dung cảnh."""
+    st_lbl, ch_lbl, sc_lbl, lo_lbl = _LABELS.get(lang, _LABELS["English"])
+    parts = []
+    if style_lock.strip():
+        parts.append(f"{st_lbl}: {' '.join(style_lock.split())}")
+    if chars:
+        parts.append(f"{ch_lbl}: " + " | ".join(f"{c['name']} = {' '.join(str(c['look']).split())}" for c in chars) + ".")
+    if location:
+        parts.append(f"{lo_lbl} {location['id']}: {' '.join(str(location['look']).split())}")
+    body = " ".join(body.split())
+    if not parts:
+        return body
+    parts = [x if x.rstrip().endswith((".", "!", "?")) else x.rstrip() + "." for x in parts]
+    # Phần RIÊNG của cảnh đứng đầu: Flow nhận diện cảnh theo đoạn đầu prompt, nên các cảnh không được trùng phần đầu.
+    head = body if body.endswith((".", "!", "?")) else body + "."
+    return " ".join([f"{sc_lbl}: {head}"] + parts)
 
 
 class PromptStudio:
@@ -189,22 +298,46 @@ class PromptStudio:
     def run(self, req: StudioRequest, log: Callable[[str], None] = print,
             should_stop: Callable[[], bool] = lambda: False) -> StudioResult:
         words = max(8, int(req.seconds * 2.3))
+        samples = load_samples(req.template_name)
+        if samples:
+            log(f"Dùng {len(samples)} prompt mẫu của danh mục «{req.template_name}»")
         system = SYSTEM.format(
+            format_rules=format_rules(samples, req.prompt_lang),
             seconds=req.seconds, aspect=req.aspect, prompt_lang=req.prompt_lang, narration_lang=req.narration_lang,
             words=words, style_lock_hint=req.style_guide or "decide one and keep it",
-            dialogue_rule="; characters may speak ONE short line in quotes" if req.dialogue else "; NO dialogue, no lip-sync")
+            dialogue_rule=("characters may speak ONE short line in quotes per scene" if req.dialogue
+                           else "NO dialogue, no lip-sync, no speaking characters"))
         log("Bước 1: viết dàn ý, nhân vật, phong cách…")
         outline = self._ask(system, (
             f"Video niche: {req.template_name}. Style guide: {req.style_guide}\n"
             f"Idea / topic: {req.idea}\nExtra requirements: {req.extra or '-'}\n"
-            f"Create a title, a style_lock paragraph, the recurring characters (0-4, each with a precise visual look), "
-            f"and exactly {req.scenes} story beats with a strong hook in beat 1 and a satisfying ending."), _schema_outline(), log)
-        beats = (outline.get("beats") or [])[:req.scenes]
+            f"Create a title, a style_lock paragraph, the recurring characters (0-4; each 'look' is a "
+            f"detailed fixed character sheet written in {req.prompt_lang}: {LOOK_HINT}), the recurring locations "
+            f"(1-6, ids B01, B02…; {LOCATION_HINT}), and exactly {req.scenes} story beats with a strong hook in beat 1 "
+            f"and a satisfying ending."), _schema_outline(), log)
+        beats = [str(b) for b in (outline.get("beats") or []) if str(b).strip()][:req.scenes]
+        if len(beats) < req.scenes:  # Gemini trả thiếu ý cảnh: hỏi thêm phần còn thiếu thay vì lấp câu chung chung
+            log(f"Gemini mới trả {len(beats)}/{req.scenes} ý cảnh, đang hỏi thêm…")
+            more = self._ask(system, (
+                f"Story so far ({len(beats)} beats):\n" + "\n".join(f"{i + 1}. {b}" for i, b in enumerate(beats)) +
+                f"\nIdea: {req.idea}\nWrite exactly {req.scenes - len(beats)} MORE beats that continue it to a "
+                f"satisfying ending."), {"type": "object", "properties": {"beats": {"type": "array", "items": {
+                    "type": "string"}}}, "required": ["beats"]}, log)
+            beats += [str(b) for b in (more.get("beats") or []) if str(b).strip()][:req.scenes - len(beats)]
+        if len(beats) < req.scenes:
+            log(f"⚠ Gemini chỉ viết được {len(beats)}/{req.scenes} ý cảnh; {req.scenes - len(beats)} cảnh cuối "
+                f"được viết tiếp tự do, nên xem lại.")
         while len(beats) < req.scenes:
             beats.append(f"Continue the story naturally (scene {len(beats) + 1})")
         res = StudioResult(title=outline.get("title", ""), style_lock=outline.get("style_lock", ""),
-                           characters=outline.get("characters", []))
+                           characters=outline.get("characters", []), genre=req.template_name)
+        res.locations = [{"id": str(b.get("id", "")).strip(), "look": " ".join(str(b.get("look", "")).split())}
+                         for b in (outline.get("locations") or []) if isinstance(b, dict) and str(b.get("id", "")).strip()]
+        res.characters = [{"name": str(c.get("name", "")).strip(), "look": " ".join(str(c.get("look", "")).split())}
+                          for c in res.characters if isinstance(c, dict) and str(c.get("name", "")).strip()]
         chars = "\n".join(f"- {c['name']}: {c['look']}" for c in res.characters) or "- (none)"
+        names = ", ".join(c["name"] for c in res.characters)
+        locs = "\n".join(f"- {b['id']}: {b['look']}" for b in res.locations) or "- (none)"
         for start in range(0, req.scenes, BATCH):
             if should_stop():
                 raise InterruptedError("Đã dừng")
@@ -216,9 +349,12 @@ class PromptStudio:
                 if not todo:
                     break
                 k0 = start + len(got)
-                prev = (got[-1]["prompt"] if got else res.scenes[-1]["prompt"] if res.scenes else "(this is the beginning)")
+                prev = (got[-1]["prompt"] if got else res.scenes[-1].get("body", res.scenes[-1]["prompt"])
+                        if res.scenes else "(this is the beginning)")
                 data = self._ask(system, (
-                    f"Title: {res.title}\nSTYLE LOCK (copy into every prompt): {res.style_lock}\nCHARACTERS:\n{chars}\n"
+                    f"Title: {res.title}\nSTYLE LOCK (added automatically, do not repeat): {res.style_lock}\n"
+                    f"CHARACTER SHEET (added automatically, do not repeat; refer only by these exact names: {names or '-'}):\n{chars}\n"
+                    f"LOCATION SHEET (added automatically, refer by id):\n{locs}\n"
                     f"Previous scene prompt for continuity: {prev}\n"
                     f"Write exactly {len(todo)} scene prompts for these beats, in order:\n" +
                     "\n".join(f"{k0 + i + 1}. {b}" for i, b in enumerate(todo)) +
@@ -226,18 +362,28 @@ class PromptStudio:
                 got += [g for g in data.get("scenes", []) if isinstance(g, dict) and str(g.get("prompt", "")).strip()][:len(todo)]
             if len(got) < len(part):
                 raise RuntimeError(f"Gemini chỉ trả {len(got)}/{len(part)} cảnh cho đoạn {start + 1}-{start + len(part)}")
-            res.scenes.extend({"prompt": " ".join(str(g["prompt"]).split()),
-                               "narration": str(g.get("narration", "")).strip() if req.narration else ""} for g in got)
+            for g in got:
+                body = " ".join(str(g["prompt"]).split())
+                cs = scene_characters(res.characters, g)
+                loc = scene_location(res.locations, g)
+                res.scenes.append({"prompt": compose_prompt(body, res.style_lock, cs, req.prompt_lang, loc), "body": body,
+                                   "location": loc["id"] if loc else "",
+                                   "characters": [c["name"] for c in cs],
+                                   "narration": str(g.get("narration", "")).strip() if req.narration else ""})
         log(f"Xong: {len(res.scenes)} prompt")
         return res
 
     def _fake(self, user: str, schema: dict) -> dict:
         import re, time
         time.sleep(0.3)
+        if "beats" in schema["properties"] and "MORE beats" in user:
+            n = int(re.search(r"exactly (\d+) MORE beats", user).group(1))
+            return {"beats": [f"more {i + 1}" for i in range(n)]}
         if "beats" in schema["properties"]:
             n = int(re.search(r"exactly (\d+) story beats", user).group(1))
             return {"title": "Demo", "style_lock": "2D flat cartoon", "characters": [{"name": "Milo", "look": "orange cat, blue scarf"}],
+                    "locations": [{"id": "B01", "look": "sunny garden, white fence on the left, apple tree in the centre"}],
                     "beats": [f"beat {i + 1}" for i in range(n)]}
         nums = re.findall(r"^(\d+)\. ", user, re.M)
-        return {"scenes": [{"prompt": f"[demo] Scene {k}: Milo the orange cat with blue scarf ... no subtitles.",
+        return {"scenes": [{"prompt": f"[demo] Scene {k}: Milo walks in the garden ... no subtitles.", "characters": ["Milo"], "location": "B01",
                             "narration": f"Lời thuyết minh cảnh {k}."} for k in nums]}

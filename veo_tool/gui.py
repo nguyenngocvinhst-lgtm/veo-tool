@@ -866,7 +866,12 @@ class MainWindow(QMainWindow):
         self.st_style.setPlaceholderText("Mô tả phong cách hình ảnh (tự điền theo danh mục, sửa được)")
         self.st_idea = QPlainTextEdit(); self.st_idea.setMaximumHeight(80)
         self.st_idea.setPlaceholderText("Ý tưởng / chủ đề video. VD: Vì sao một số quốc gia không có biển vẫn giàu?")
-        f.addRow("Danh mục:", self.st_tpl)
+        rt = QHBoxLayout(); rt.addWidget(self.st_tpl, 1)
+        self.st_sample = QPushButton("📄 Mẫu prompt"); pill(self.st_sample, "sky")
+        self.st_sample.setToolTip("Dán prompt mẫu THẬT của danh mục này: AI sẽ viết đúng cấu trúc của mẫu")
+        self.st_sample.clicked.connect(self.open_sample_file)
+        rt.addWidget(self.st_sample)
+        f.addRow("Danh mục:", rt)
         f.addRow("Phong cách:", self.st_style)
         f.addRow("Ý tưởng:", self.st_idea)
         r = QHBoxLayout()
@@ -909,6 +914,20 @@ class MainWindow(QMainWindow):
 
     def _tpl_changed(self, i):
         self.st_style.setPlainText(self.templates[i]["guide"])
+        from .samples import load_samples
+        n = len(load_samples(self.templates[i]["name"]))
+        if hasattr(self, "st_sample"):
+            self.st_sample.setText(f"📄 Mẫu prompt ({n})" if n else "📄 Mẫu prompt (chưa có)")
+
+    def open_sample_file(self):
+        from .samples import ensure_user_file
+        tp = self.templates[self.st_tpl.currentIndex()]
+        f = ensure_user_file(tp["name"])
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(f)))
+        QMessageBox.information(self, "Mẫu prompt", f"Đã mở file mẫu của danh mục «{tp['name']}»:\n{f}\n\n"
+                                "Dán 1-3 prompt mẫu thật (mỗi prompt cách nhau 1 dòng trống), lưu file, "
+                                "rồi bấm TẠO PROMPT. AI sẽ viết theo đúng cấu trúc của mẫu.")
+        self._tpl_changed(self.st_tpl.currentIndex())
 
     def run_studio(self):
         self.collect_settings()
@@ -949,6 +968,9 @@ class MainWindow(QMainWindow):
             if (folder / "Narration.srt").exists():
                 self.nr_srt.setText(str(folder / "Narration.srt"))
             msg = f"Đã tạo {len(res.prompts)} prompt · đã lưu PROMPTS + thuyết minh .srt vào {folder}"
+            if res.characters:
+                msg += (" · Nhân vật cố định (chèn nguyên văn vào mọi cảnh, xem NhanVat.txt): "
+                        + ", ".join(c["name"] for c in res.characters))
         except Exception as e:
             msg = f"Đã tạo {len(res.prompts)} prompt (không lưu được file: {e})"
         self.st_log.setText(msg); self.statusBar().showMessage(msg)

@@ -1,13 +1,21 @@
 # Thay đổi
 
 ## v1.0.6 (sửa lỗi theo bản phản biện độc lập + nhân vật đồng nhất, 12/2026)
+**Nhân vật đồng nhất giữa các cảnh (quan trọng nhất):**
+- **Nhân vật giữ nguyên giữa các cảnh:** trước đây AI chỉ được *dặn* tả lại nhân vật nên hay quên hoặc tả khác đi. Nay Prompt AI viết một **hồ sơ nhân vật chi tiết** (tuổi, dáng, khuôn mặt, tóc, màu da, MỘT bộ trang phục cố định với màu cụ thể, phụ kiện) và **tool tự chèn nguyên văn** hồ sơ đó vào mọi cảnh có nhân vật xuất hiện. Cảnh không có nhân vật thì không chèn. AI chỉ được gọi đúng tên (ví dụ "Mẹ", "Bé Bi"), không được tự đổi ngoại hình.
+- **Bối cảnh cố định B01, B02…** (giống gói 90 cảnh mẫu của bạn): mỗi bối cảnh có mô tả cố định và được chèn vào các cảnh dùng nó, nên nhà cửa, phòng bếp… không đổi qua từng video.
+- File **NhanVat.txt** được lưu cùng thư mục kịch bản để bạn xem lại hồ sơ nhân vật và bối cảnh.
+- **Viết prompt theo mẫu thật của từng danh mục:** nút **📄 Mẫu prompt** cạnh ô Danh mục mở file mẫu của danh mục đó. Dán 1–3 prompt mẫu thật (mỗi prompt cách nhau 1 dòng trống), AI sẽ viết đúng cấu trúc, độ dài, cách tả góc máy và âm thanh của mẫu. Danh mục "Hoạt hình 2D tài liệu" có sẵn 3 mẫu lấy từ gói 90 cảnh bạn gửi. Danh mục chưa có mẫu thì viết theo cấu trúc của gói đó (BỐI CẢNH, HÀNH ĐỘNG, GÓC MÁY, CHUYỂN ĐỘNG VÀ HIỆU ỨNG, ÂM THANH, YÊU CẦU CUỐI).
+- Khi Gemini trả thiếu ý cảnh, tool hỏi thêm cho đủ thay vì lấp bằng câu chung chung; nếu vẫn thiếu thì báo rõ.
+- Chỉ dẫn danh mục hoặc mẫu của bạn được ưu tiên hơn luật chung; 2 danh mục phim Việt dặn rõ nhân vật là người Việt.
+- Lưu ý: prompt cũ tạo bằng bản trước không có hồ sơ nhân vật, hãy bấm TẠO PROMPT lại. Thêm 9 bài kiểm thử về nhân vật và mẫu prompt.
 **Sửa lỗi Flow nghiêm trọng:**
 - **Nhiều luồng không còn gán nhầm video vào cảnh khác.** Prompt Xưởng Prompt có chung đoạn phong cách dài ở đầu, bản cũ nhận diện cảnh bằng 40 ký tự đầu nên bị lẫn. Nay mỗi cảnh được nhận diện bằng đoạn chữ CHỈ cảnh đó có.
 - **Không bao giờ gửi trùng prompt (mất credit 2 lần):** đã bắt đầu gửi lên Flow thì tool chờ tới xong, không báo lỗi giữa chừng để gửi lại; yêu cầu chưa kịp gửi thì hủy hẳn khỏi hàng đợi.
 - Không nhận video "mồ côi" (của cảnh đã bỏ / tự tạo tay) cho cảnh khác; lỗi cũ có sẵn trên trang không bị tính cho cảnh mới.
 - Chỉ bấm "Phê duyệt" nằm trong câu hỏi trừ credit/tín dụng.
 **Ổn định:** khóa phiên bản thư viện đã kiểm thử; cập nhật lỗi khi cài thư viện thì trả thư viện về như cũ; trình cập nhật không mở cửa sổ tool thứ 2; đóng tool thoát ngay (không treo vài phút); giải phóng RAM video của cảnh bị bỏ; câu dặn đầu prompt sửa được trong flow_selectors.json.
-Thêm 6 bài kiểm thử (tổng 49 bài đều qua), có bài prompt chung đoạn đầu dài như Xưởng Prompt.
+Thêm 15 bài kiểm thử, có bài prompt chung đoạn đầu dài như Xưởng Prompt.
 
 ## v1.0.5 (chọn nơi lưu video trước mỗi lượt, 12/2026)
 - Bấm **🚀 BẮT ĐẦU** là hiện hộp **Chọn nơi lưu video**: giữ thư mục cũ, **📁 Chọn thư mục khác…** (ổ D, E, USB… tùy ý) hoặc **➕ Tạo thư mục mới…** (tự đặt tên theo ngày giờ, sửa được). Thư mục được nhớ cho lần sau.
