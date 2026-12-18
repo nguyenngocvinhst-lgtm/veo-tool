@@ -14,6 +14,7 @@ riêng (_Worker); các luồng của hàng đợi chỉ gửi việc sang và ch
 from __future__ import annotations
 
 import base64
+import hashlib
 import itertools
 import json
 import os
@@ -35,7 +36,7 @@ from .veo_client import BlockedError, NonRetryableError, VideoRequest, is_policy
 
 DEFAULT_FLOW_URL = "https://flow.google.com/"
 
-SELECTORS_VERSION = "1.0.13"
+SELECTORS_VERSION = "1.0.14"
 DEFAULT_SELECTORS: dict = {
     "_phien_ban": SELECTORS_VERSION,
     "_ghi_chu": "File này tool tự tạo. Khi Flow đổi giao diện có thể sửa các selector (CSS/Playwright) ở đây. "
@@ -61,6 +62,8 @@ DEFAULT_SELECTORS: dict = {
         "button.projects-grid-new-project-button", "button:has-text('New project')", "a:has-text('New project')", "button:has-text('Dự án mới')",
         "a:has-text('Dự án mới')", "button:has-text('Tạo dự án')",
     ],
+    # Flow tự gom video vào bộ sưu tập (tên đúng như dưới) → tool mở vào tìm khi cảnh chờ quá 5 phút
+    "collection_names": ["Bộ sưu tập chưa có tên", "Untitled collection"],
     # mở 1 video (bấm vào ô) → thanh trên có nút tải xuống → menu chọn chất lượng
     "download_button": ["button[aria-label='Tải nội dung nghe nhìn xuống']", "button[aria-label*='Tải' i][aria-label*='xuống' i]",
                         "button[aria-label*='Download' i]", "button:has(i:text-is('download'))"],
@@ -571,6 +574,7 @@ async (src) => {
 
 
 class FlowSession:
+    COLLECT_AFTER = 300  # giây chờ trước khi mở bộ sưu tập tìm video
     """Một kết nối duy nhất tới trình duyệt Flow, dùng chung cho cả ứng dụng."""
 
     def __init__(self):
@@ -594,6 +598,8 @@ class FlowSession:
         self.identify_tries: dict = {}         # link /asb/ → cảnh (đã mở ô video để đọc prompt)
         self.batch_prompts: list[str] = []   # mọi prompt của lượt đang chạy (để chọn đoạn nhận diện không trùng)
         self.last_abandon = 0.0
+        self.data_owner: dict[str, int] = {}   # mã băm video đã nhận → id cảnh (chặn 2 cảnh cùng 1 video)
+        self._last_collect = 0.0
         self._last_refresh = 0.0
 
     # ----- kết nối (chạy trên luồng worker) -----
@@ -817,6 +823,30 @@ class FlowSession:
             self.page.keyboard.press("Delete")
             self.page.keyboard.insert_text(text)
 
+    def _press_send(self, box):
+        btn = self._first_visible("submit_button", 3)
+        if btn is not None:
+            try:
+                btn.click(timeout=5000)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        box.press("Enter")
+
+    def _box_has(self, box, snip: str) -> bool:
+        try:
+            got = box.input_value() if box.evaluate("e => 'value' in e") else box.inner_text()
+            return snip in norm(got)
+        except Exception:  # noqa: BLE001 - ô đã bị thay (Flow vẽ lại) → coi như đã rời ô
+            return False
+
+    def _sent_count(self, snip: str, box) -> int:
+        """Số lần prompt hiện trên trang NGOÀI ô nhập."""
+        n = norm(self.page.inner_text("body")).count(snip)
+        if box is not None and self._box_has(box, snip):
+            n -= 1
+        return n
+
     def _do_submit(self, req: VideoRequest, op: dict):
         self._connect()
         box = self._ensure_project()
@@ -834,16 +864,21 @@ class FlowSession:
         prefix = getattr(self.s, "flow_prompt_prefix", None)
         if prefix is None or prefix == DEFAULT_SELECTORS["prompt_prefix"]:
             prefix = self.sel.get("prompt_prefix", "")  # sửa được trong flow_selectors.json
+        sent_before = self._sent_count(op["snip"], None)
         self._fill_prompt(box, (prefix or "") + req.prompt)
         self.page.wait_for_timeout(400)
-        btn = self._first_visible("submit_button", 3)
-        if btn is not None:
-            try:
-                btn.click(timeout=5000)
-            except Exception:
-                box.press("Enter")
-        else:
-            box.press("Enter")
+        self._press_send(box)
+        # Kiểm tra đã gửi thật: prompt phải rời ô nhập (hiện thành tin nhắn mới). Flow đôi khi bỏ qua cú bấm
+        # khi đang bận → bấm lại; chỉ bấm lại khi chắc chắn chưa gửi (tránh trừ credit 2 lần).
+        for attempt in range(4):
+            self.page.wait_for_timeout(1500 + attempt * 1500)
+            if self._sent_count(op["snip"], box) > sent_before:
+                break
+            if not self._box_has(box, op["snip"]):
+                break  # ô đã trống: Flow đã nhận lệnh (dù chưa hiện tin nhắn)
+            if attempt == 3:
+                raise RuntimeError("Đã bấm Gửi nhưng Flow chưa nhận prompt (prompt vẫn nằm trong ô nhập). Tool sẽ thử lại.")
+            self._press_send(box)
         op["t"] = time.time()
         self.page.wait_for_timeout(2500)
         # Flow hỏi xác nhận credit → tự bấm Phê duyệt (đợi tối đa ~20 giây cho câu hỏi hiện ra)
@@ -957,6 +992,14 @@ class FlowSession:
                 o = self._identify_open(v["src"])
                 if o is not None and o["state"] == "running":
                     self._accept(o, [v["src"]])
+        # 3c) cảnh chờ quá lâu: Flow có thể đã gom video vào "Bộ sưu tập chưa có tên" → mở bộ sưu tập tìm
+        late = [o for o in self.ops if o["state"] == "running" and now - o["t"] > self.COLLECT_AFTER]
+        if late and now - self._last_collect > 120:
+            self._last_collect = now
+            try:
+                self._look_in_collections()
+            except Exception:  # noqa: BLE001
+                self._back_to_project()
         # 4) chỉ còn 1 cảnh chờ và trang hiện thông báo lỗi MỚI không rõ của ai → của cảnh này
         still = [o for o in self.ops if o["state"] == "running"]
         if len(still) == 1 and time.time() - still[0]["t"] > 15:
@@ -973,10 +1016,10 @@ class FlowSession:
             return None
         tile = norm(item.get("text") or item.get("ctx") or "")
         hits = {o["snip"] for o in self.history if o["snip"] and o["snip"] in tile}
+        if item.get("asb"):
+            return None  # Flow mới: chỉ nhận khi bảng prompt của trình xem ghi đúng prompt (bước 3b)
         if len(hits) == 1:
             snip = hits.pop()
-        elif item.get("asb"):
-            return None  # Flow mới: thứ tự chữ trên trang không đáng tin → mở ô video để đọc prompt (bước 3b)
         else:
             b = norm(item.get("before") or "")
             best, snip = -1, None
@@ -991,7 +1034,7 @@ class FlowSession:
         running = [o for o in same if o["state"] == "running"]
         return (running or same)[-1] if (running or same) else None
 
-    def _fetch_video(self, src: str) -> bytes:
+    def _fetch_video(self, src: str, o: dict | None = None) -> bytes:
         if src.startswith("blob:"):
             return base64.b64decode(self.page.evaluate(_FETCH_BLOB_JS, src))
         data = b""
@@ -1005,10 +1048,104 @@ class FlowSession:
             if "/asb/" not in src:
                 raise
         if "/asb/" in src and not is_mp4(data):
-            data = self._ui_download(src)  # tải bằng nút "Tải xuống" của Flow như người dùng
+            data = self._ui_download(src, o)  # tải bằng nút "Tải xuống" của Flow như người dùng
         return data
 
+    def _back_to_project(self):
+        if getattr(self, "project_url", "") and self.page.url != self.project_url:
+            try:
+                self.page.goto(self.project_url, wait_until="domcontentloaded", timeout=60000)
+                self.page.wait_for_timeout(3000)
+                self.page.evaluate(_CAPTURE_JS)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _look_in_collections(self):
+        names = self.sel.get("collection_names") or []
+        n = self.page.evaluate("""(names) => { let k = 0;
+          document.querySelectorAll('[data-veo-coll]').forEach(e => e.removeAttribute('data-veo-coll'));
+          const want = names.map(s => s.toLowerCase());
+          for (const e of document.querySelectorAll('body *')) {
+            const t = (e.innerText || '').trim().toLowerCase();
+            if (!t || !want.includes(t)) continue;
+            if (Array.from(e.children).some(c => (c.innerText || '').trim().toLowerCase() === t)) continue;
+            const r = e.getBoundingClientRect(); if (!r.width || !r.height) continue;
+            e.setAttribute('data-veo-coll', String(k++)); if (k >= 4) break; }
+          return k; }""", names)
+        for i in range(n):
+            loc = self.page.locator(f'[data-veo-coll="{i}"]')
+            if not loc.count():
+                continue
+            loc.first.click(timeout=8000)
+            self.page.wait_for_timeout(3500)
+            scan = self.page.evaluate(_SCAN_JS, [])
+            for v in scan["videos"]:
+                if not v.get("asb") or v["src"] in self.claimed or v["src"] in self.bad_urls:
+                    continue
+                if not any(o["state"] == "running" for o in self.ops):
+                    break
+                self.identify_tries.pop(v["src"], None)
+                o = self._identify_open(v["src"])
+                if o is not None and o["state"] == "running":
+                    self._accept(o, [v["src"]])
+            self._close_viewer()
+            self._back_to_project()
+            if not any(o["state"] == "running" for o in self.ops):
+                return
+
+    def _viewer_open(self) -> bool:
+        return self._first_visible("download_button", 0) is not None
+
+    def _ensure_closed(self):
+        """Trình xem video đang mở (của video khác) → đóng; không đóng được thì quay về trang project."""
+        if not self._viewer_open():
+            return
+        self._close_viewer()
+        if self._viewer_open() and getattr(self, "project_url", ""):
+            try:
+                self.page.goto(self.project_url, wait_until="domcontentloaded", timeout=60000)
+                self.page.wait_for_timeout(3000)
+                self.page.evaluate(_CAPTURE_JS)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _viewer_text(self) -> str:
+        """Chữ CHỈ trong trình xem video đang mở (bảng prompt bên phải), KHÔNG gồm khung trò chuyện:
+        đi từ nút Tải xuống lên các khối cha, dừng trước khối chứa ô nhập prompt (khối đó có cả lịch sử chat)."""
+        btn = self._first_visible("download_button", 0)
+        if btn is None:
+            return ""
+        try:
+            return norm(btn.evaluate("""(el) => {
+              const boxes = Array.from(document.querySelectorAll('[contenteditable=true], textarea'));
+              let a = el;
+              while (a.parentElement && a.parentElement !== document.body && a.parentElement !== document.documentElement) {
+                const p = a.parentElement;
+                if (boxes.some(b => p.contains(b))) break;
+                a = p;
+              }
+              return a.innerText || ''; }"""))
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _viewer_owner(self, secs: float = 8):
+        """Chờ bảng prompt của trình xem hiện; trả cảnh (đang chờ) có đoạn nhận diện nằm trong đó, đúng 1 cảnh."""
+        end = time.time() + secs
+        while True:
+            txt = self._viewer_text()
+            hits = [o for o in self.history if o["snip"] and o["snip"] in txt] if txt else []
+            if len(hits) == 1:
+                return hits[0]
+            if len(hits) > 1 or time.time() > end:
+                return None
+            self.page.wait_for_timeout(700)
+
+    def _wait_snip(self, o: dict, before: str = "", secs: float = 8) -> bool:
+        """Sau khi mở ô: trình xem phải hiện đúng prompt của cảnh o."""
+        return self._viewer_owner(secs) is o
+
     def _open_tile(self, src: str) -> bool:
+        self._ensure_closed()
         # thuộc tính src có thể là link tương đối → so bằng link đầy đủ trong JS rồi gắn dấu để bấm
         n = self.page.evaluate("""(src) => { let k = 0;
           document.querySelectorAll('[data-veo-open]').forEach(e => e.removeAttribute('data-veo-open'));
@@ -1044,10 +1181,12 @@ class FlowSession:
                 except Exception:  # noqa: BLE001
                     pass
 
-    def _ui_download(self, src: str) -> bytes:
+    def _ui_download(self, src: str, o: dict | None = None) -> bytes:
         if not self._open_tile(src):
             raise RuntimeError("không mở được ô video trên Flow để tải")
         try:
+            if o is not None and o.get("snip") and not self._wait_snip(o):
+                raise RuntimeError("ô video mở ra không hiện prompt của cảnh này (Flow mở nhầm ô?)")
             btn = self._first_visible("download_button", 8)
             if btn is None:
                 raise RuntimeError("không thấy nút Tải xuống trong Flow")
@@ -1070,15 +1209,10 @@ class FlowSession:
             return None  # vừa thử, chờ chút (Flow có thể chưa tải xong)
         self.identify_tries[src] = (tries[0] + 1, time.time())
         owner = None
-        before = norm(self.page.inner_text("body"))
         if self._open_tile(src):
             try:
-                after = norm(self.page.inner_text("body"))
-                # chỉ xét chữ MỚI hiện ra khi mở ô (khung chat bên cạnh có thể chứa mọi prompt)
-                running = [o for o in self.ops if o["state"] == "running"]
-                hits = [o for o in running if o["snip"] and after.count(o["snip"]) > before.count(o["snip"])]
-                if len(hits) == 1:
-                    owner = hits[0]
+                # chỉ đọc bảng prompt của trình xem (không đọc cả trang: khung chat chứa mọi prompt)
+                owner = self._viewer_owner()
             finally:
                 self._close_viewer()
         if owner is not None or tries[0] + 1 >= 3:
@@ -1091,7 +1225,7 @@ class FlowSession:
             if u in self.claimed or u in self.bad_urls:
                 continue
             try:
-                data = self._fetch_video(u)
+                data = self._fetch_video(u, o)
             except Exception as e:  # noqa: BLE001 - link chưa sẵn sàng: thử lại lần sau, tối đa 3 lần
                 self.url_fail[u] = self.url_fail.get(u, 0) + 1
                 if self.url_fail[u] >= 3:
@@ -1099,6 +1233,15 @@ class FlowSession:
                 o["last_error"] = str(e)[:200]
                 continue
             if is_mp4(data):
+                h = hashlib.sha256(data).hexdigest()
+                if self.data_owner.get(h, o["id"]) != o["id"]:
+                    # đúng y file đã giao cho cảnh khác → Flow mở nhầm ô; không nhận, lần sau thử lại
+                    self.url_fail[u] = self.url_fail.get(u, 0) + 1
+                    if self.url_fail[u] >= 3:
+                        self.bad_urls.add(u)
+                    o["last_error"] = "file tải về trùng video của cảnh khác"
+                    continue
+                self.data_owner[h] = o["id"]
                 o["data"], o["candidates"], o["state"] = data, [u], "done"
                 self.claimed.add(u)
                 return True

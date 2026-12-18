@@ -124,7 +124,7 @@ NEW_PAGE = r"""<!doctype html><html><body>
 <div class="ProseMirror" role="textbox" contenteditable="true" aria-label="Bạn muốn tạo gì?" style="min-height:20px;border:1px solid"></div>
 <button type=submit aria-label="Bắt đầu tạo" class="mdc-icon-button generate-icon-button"><i>arrow_forward</i></button>
 <div id=grid></div>
-<div id=viewer></div>
+<div id=viewer style="position:fixed;top:0;left:0;right:0;background:#fff"></div>
 <script>
 const mode = new URLSearchParams(location.search).get('mode') || '';
 let n = 0;
@@ -133,6 +133,7 @@ function img(id) { const i = document.createElement('img'); i.src = '/asb/' + id
 window.SENT = {};
 function openViewer(id) {
   const v = document.getElementById('viewer');
+  if (v.innerHTML) return;  // trình xem đang mở che mất lưới: bấm ô khác không có tác dụng
   v.innerHTML = '<div class=bar><button aria-label="Quay lại"><i>arrow_back</i></button>' +
     '<button aria-label="Tải nội dung nghe nhìn xuống"><i>download</i></button></div><div class=side></div><div class=menu></div>';
   setTimeout(() => { const s = v.querySelector('.side'); if (s) s.innerText = window.SENT[id]; }, 800);
@@ -143,11 +144,13 @@ function openViewer(id) {
       document.body.appendChild(a); a.click(); a.remove(); };
   };
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('viewer').innerHTML = ''; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && mode !== 'asbsticky') document.getElementById('viewer').innerHTML = ''; });
+let skip = 0;
 document.querySelector('.generate-icon-button').onclick = () => {
   const box = document.querySelector('.ProseMirror');
   const text = box.innerText.trim();
   if (!text) return;
+  if (mode === 'asbflaky' && (skip++ % 2) === 0) return;  // Flow đang bận: bỏ qua cú bấm, prompt nằm lại trong ô
   box.innerText = '';
   const prompt = text.includes('exactly: ') ? text.split('exactly: ').pop() : text;
   const user = document.createElement('div'); user.className = 'msg user'; user.innerText = text;
@@ -162,6 +165,15 @@ document.querySelector('.generate-icon-button').onclick = () => {
     await fetch('/api/generate', {method: 'POST', body: JSON.stringify({prompt, id, sent: text})});
     if (prompt.includes('BLOCK')) { bot.innerText = 'Rất tiếc, yêu cầu này có thể vi phạm chính sách của chúng tôi.'; tile.remove(); return; }
     bot.innerText = 'Đây là video của bạn';
+    if (mode === 'asbcoll' && prompt.includes('boat')) {  // Flow gom vào bộ sưu tập, không hiện ngoài lưới/chat
+      tile.remove();
+      let c = document.getElementById('coll');
+      if (!c) { c = document.createElement('div'); c.id = 'coll'; c.innerHTML = '<div class=ctile><span>Bộ sưu tập chưa có tên</span></div><div class=inner style="display:none"></div>';
+        document.getElementById('grid').append(c);
+        c.querySelector('.ctile').onclick = () => { c.querySelector('.inner').style.display = 'block'; }; }
+      c.querySelector('.inner').appendChild(img(id));
+      return;
+    }
     bot.appendChild(img(id));
     tile.innerHTML = ''; tile.appendChild(img(id));
   }, delay);

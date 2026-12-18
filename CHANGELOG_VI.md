@@ -1,5 +1,10 @@
 # Thay đổi
 
+## v1.0.15 (sửa lỗi chạy thật trên Flow mới, gồm v1.0.14, 12/2026)
+- **Không còn nhận nhầm video của cảnh khác khi chạy nhiều luồng.** Trước đây trình xem video của Flow đôi khi chưa đóng, tool bấm "Tải xuống" lại tải video cũ cho cảnh sau. Nay tool chỉ nhận một video khi bảng prompt trong trình xem của chính video đó ghi đúng prompt của cảnh (không đọc cả trang, không đoán theo vị trí hay thứ tự), đóng hẳn trình xem trước khi mở video khác, và không bao giờ giao cùng 1 file cho 2 cảnh.
+- **Không còn "đã gửi" mà prompt vẫn nằm trong ô nhập.** Sau khi bấm Gửi, tool kiểm tra prompt đã rời ô nhập; Flow bỏ qua cú bấm thì tool bấm lại (chỉ khi chắc chắn chưa gửi, không trừ credit 2 lần).
+- **Video bị Flow gom vào "Bộ sưu tập chưa có tên"**: cảnh chờ quá 5 phút thì tool tự mở bộ sưu tập để tìm và tải.
+
 ## v1.0.14 (không còn chữ "B03" hiện trên video, 12/2026)
 - **Sửa lỗi Veo vẽ mã bối cảnh "B01", "B03"… thành chữ trên video.** Mã bối cảnh chỉ còn dùng bên trong tool (và trong NhanVat.txt), chữ gửi cho Veo chỉ có mô tả bối cảnh. Gemini được dặn không viết mã vào prompt, và nếu vẫn viết thì tool tự xóa.
 - Nhãn "Fixed location B01" trong prompt đổi thành "Setting layout" (không còn mã, không còn chữ "Fixed location").

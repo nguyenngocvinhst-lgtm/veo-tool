@@ -1,7 +1,7 @@
 {
-  "version": "1.0.14",
-  "notes": "Sửa lỗi Veo vẽ chữ mã bối cảnh (B01, B03…) lên video: chữ gửi Veo chỉ còn mô tả bối cảnh.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.14.zip",
-  "sha256": "1fe4d4888314d22df274c6cc850266d97145e4c7b974a7e4570be009b7c2bcd4",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.14.zip"
+  "version": "1.0.15",
+  "notes": "Flow mới: không nhận nhầm video cảnh khác (chỉ nhận khi trình xem ghi đúng prompt), kiểm tra prompt đã gửi thật, tìm video trong Bộ sưu tập chưa có tên. Gồm v1.0.14 (bỏ mã B01/B03 khỏi prompt).",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.15.zip",
+  "sha256": "2b6942fcddf847e89eecabecffb44b9f15e91c2893b7cd2d27367f120698ab5a",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.15.zip"
 }

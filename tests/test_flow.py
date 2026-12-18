@@ -121,6 +121,22 @@ def test_flow_new_asb(tmp_path, mode, parallel, port):
     _check(jobs)
 
 
+@pytest.mark.parametrize("mode,port", [("asbsticky", 9434), ("asbflaky", 9435)])
+def test_flow_new_asb_hard(tmp_path, mode, port):
+    """Trình xem video không đóng bằng Esc (phải bấm Quay lại) / Flow bỏ qua cú bấm Gửi: vẫn đúng video từng cảnh."""
+    srv_mod.UPLOADS.clear()
+    jobs, _ = _run(mode, PROMPTS, 3, tmp_path, port)
+    _check(jobs)
+    sent = [u for u in srv_mod.UPLOADS if u.get("prompt") in PROMPTS and u.get("id", "").startswith("AEOJ")]
+    assert len(sent) == len({u["prompt"] for u in sent}), "gửi 1 prompt 2 lần"
+
+
+def test_flow_new_asb_collection(tmp_path, monkeypatch):
+    monkeypatch.setattr(fc.FlowSession, "COLLECT_AFTER", 12)
+    jobs, _ = _run("asbcoll", ["a red fox runs in snow", "a boat on a calm lake at dawn"], 2, tmp_path, 9436)
+    _check(jobs)
+
+
 @pytest.mark.parametrize("parallel,port", [(3, 9433)])
 def test_flow_new_asb_shared_prefix(tmp_path, parallel, port):
     jobs, _ = _run("asb", SHARED, parallel, tmp_path, port)
