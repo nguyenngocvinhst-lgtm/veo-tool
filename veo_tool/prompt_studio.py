@@ -113,7 +113,9 @@ Rules for every scene prompt:
   age or clothes, and never introduce new outfits, props worn on the body or new recurring characters.
   Refer to a fixed location by its id (e.g. B01) and only add what is new in this shot.
 - Keep visual style identical across all scenes: {style_lock_hint}
-- Audio: {dialogue_rule}.
+- Audio: {dialogue_rule}. The AUDIO / ÂM THANH part of a scene prompt contains ONLY ambient sound, music and sound
+  effects. NEVER put the narration text (or any voice-over words) inside the scene prompt: narration goes only in
+  the separate "narration" field and is recorded later. {narr_audio}
 - Write scene prompts in {prompt_lang}. Write narration in {narration_lang}, about {words} words per scene so it can be read within {seconds} seconds.
 - Avoid real celebrities, brands, gore and anything unsafe; Veo will block them.
 - If the niche style guide, the extra requirements or the sample prompts contradict a general rule above, follow
@@ -177,18 +179,19 @@ def _schema_scenes():
 
 
 LOOK_HINT = ("A fixed character sheet of 45-80 words, specific enough that every scene renders the SAME character: "
-             "species/ethnicity, age, height and body shape; face shape, eye colour and shape, eyebrows, nose; "
+             "species (human, animal, bird, fairy, spirit…)/ethnicity, age, height and body shape; face shape, eye colour and shape, eyebrows, nose; "
              "hair (colour, length, style) or fur; skin tone; the ONE outfit worn in every scene with exact colours "
              "and materials; shoes; signature accessories. No actions, no emotions, no scenery.")
 
 LOCATION_HINT = ("A fixed description of a recurring location, 25-50 words: layout (left/centre/right/background), "
-                 "key objects with colours and materials, time of day and light. No characters, no actions.")
+                 "key objects with colours and materials. Do NOT mention time of day, weather or lighting (each scene "
+                 "sets those itself). No characters, no actions.")
 
 _LABELS = {
     "English": ("Visual style (identical in every scene)", "Characters (keep EXACTLY this look, same face, hair and "
-                "outfit in every scene)", "Scene", "Fixed location"),
+                "outfit in every scene)", "Scene", "Fixed location (layout only, lighting as described in the scene)"),
     "Vietnamese": ("Phong cách hình ảnh (giống hệt ở mọi cảnh)", "Nhân vật (giữ ĐÚNG ngoại hình này, cùng khuôn mặt, "
-                   "tóc và trang phục ở mọi cảnh)", "Cảnh", "Bối cảnh cố định"),
+                   "tóc và trang phục ở mọi cảnh)", "Cảnh", "Bối cảnh cố định (bố cục, ánh sáng theo mô tả của cảnh)"),
 }
 
 
@@ -208,6 +211,17 @@ def scene_characters(characters: list[dict], scene: dict) -> list[dict]:
     return out
 
 
+def strip_narration(body: str, narration: str) -> str:
+    """Gemini đôi khi chép nguyên lời thuyết minh vào phần ÂM THANH: xóa đi (Veo sẽ đọc thành tiếng/chữ)."""
+    n = " ".join(narration.split()).strip(" \"'“”")
+    if len(n) < 12:
+        return body
+    for q in ("", '"', "'", "“"):
+        for end in ("", '"', "'", "”"):
+            body = body.replace(f"{q}{n}{end}", "")
+    return re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s{2,}", " ", body)).strip()
+
+
 def scene_location(locations: list[dict], scene: dict) -> dict | None:
     lid = str(scene.get("location") or "").strip().lower()
     for b in locations:
@@ -216,24 +230,28 @@ def scene_location(locations: list[dict], scene: dict) -> dict | None:
     return None
 
 
+def _sentence(s: str) -> str:
+    """Gộp khoảng trắng, bỏ dấu chấm/phẩy thừa ở cuối rồi kết bằng đúng 1 dấu chấm (tránh 'sandals..')."""
+    s = " ".join(str(s).split()).rstrip(" .;,")
+    return s + "." if s and not s.endswith(("!", "?")) else s
+
+
 def compose_prompt(body: str, style_lock: str, chars: list[dict], lang: str = "English",
                    location: dict | None = None) -> str:
-    """Ghép prompt cuối: phong cách + hồ sơ nhân vật (nguyên văn, giống hệt mọi cảnh) + bối cảnh cố định + nội dung cảnh."""
-    st_lbl, ch_lbl, sc_lbl, lo_lbl = _LABELS.get(lang, _LABELS["English"])
+    """Ghép prompt cuối: nội dung cảnh + phong cách + hồ sơ nhân vật (nguyên văn, giống hệt mọi cảnh) + bối cảnh cố định."""
+    st_lbl, ch_lbl, _sc_lbl, lo_lbl = _LABELS.get(lang, _LABELS["English"])
     parts = []
     if style_lock.strip():
-        parts.append(f"{st_lbl}: {' '.join(style_lock.split())}")
+        parts.append(f"{st_lbl}: {_sentence(style_lock)}")
     if chars:
-        parts.append(f"{ch_lbl}: " + " | ".join(f"{c['name']} = {' '.join(str(c['look']).split())}" for c in chars) + ".")
+        parts.append(f"{ch_lbl}: " + " | ".join(f"{c['name']} = {_sentence(c['look']).rstrip('.')}" for c in chars) + ".")
     if location:
-        parts.append(f"{lo_lbl} {location['id']}: {' '.join(str(location['look']).split())}")
+        parts.append(f"{lo_lbl} {location['id']}: {_sentence(location['look'])}")
     body = " ".join(body.split())
     if not parts:
         return body
-    parts = [x if x.rstrip().endswith((".", "!", "?")) else x.rstrip() + "." for x in parts]
     # Phần RIÊNG của cảnh đứng đầu để Veo đọc nội dung cảnh trước, phần cố định (phong cách, nhân vật, bối cảnh) theo sau.
-    head = body if body.endswith((".", "!", "?")) else body + "."
-    return " ".join([f"{sc_lbl}: {head}"] + parts)
+    return " ".join([_sentence(body)] + parts)
 
 
 class PromptStudio:
@@ -323,14 +341,16 @@ class PromptStudio:
                 "\n" + viral.rules(req.viral) if viral.rules(req.viral) else ""),
             seconds=req.seconds, aspect=req.aspect, prompt_lang=req.prompt_lang, narration_lang=req.narration_lang,
             words=words, style_lock_hint=req.style_guide or "decide one and keep it",
+            narr_audio=("End the audio part with: no voice-over, no narration speech." if req.narration else ""),
             dialogue_rule=("characters may speak ONE short line in quotes per scene" if req.dialogue
                            else "NO dialogue, no lip-sync, no speaking characters"))
         log("Bước 1: viết dàn ý, nhân vật, phong cách…")
         outline = self._ask(system, (
             f"Video niche: {req.template_name}. Style guide: {req.style_guide}\n"
             f"Idea / topic: {req.idea}\nExtra requirements: {req.extra or '-'}\n"
-            f"Create a title, a style_lock paragraph, the recurring characters (0-4; each 'look' is a "
-            f"detailed fixed character sheet written in {req.prompt_lang}: {LOOK_HINT}), the recurring locations "
+            f"Create a title, a style_lock paragraph, EVERY recurring character (up to 6): anyone or anything "
+            f"that appears in 2 or more beats needs a sheet, including animals, birds, magical beings, spirits, "
+            f"fairies, old sages and mascots; each 'look' is a detailed fixed character sheet written in {req.prompt_lang}: {LOOK_HINT}), the recurring locations "
             f"(1-6, ids B01, B02…; {LOCATION_HINT}), and exactly {req.scenes} story beats with a strong hook in beat 1 "
             f"and a satisfying ending." + (
                 " Also give the viral formula used, 3-5 alternative 3-second hooks (beat 1 must use the best one) "
@@ -389,7 +409,7 @@ class PromptStudio:
             if len(got) < len(part):
                 raise RuntimeError(f"Gemini chỉ trả {len(got)}/{len(part)} cảnh cho đoạn {start + 1}-{start + len(part)}")
             for g in got:
-                body = " ".join(str(g["prompt"]).split())
+                body = strip_narration(" ".join(str(g["prompt"]).split()), str(g.get("narration", "")))
                 cs = scene_characters(res.characters, g)
                 loc = scene_location(res.locations, g)
                 res.scenes.append({"prompt": compose_prompt(body, res.style_lock, cs, req.prompt_lang, loc), "body": body,

@@ -1,7 +1,7 @@
 {
-  "version": "1.0.9",
-  "notes": "Prompt AI không lặp đoạn phong cách khi danh mục có prompt mẫu.",
-  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.9.zip",
-  "sha256": "77ba341738344644cb026c6ae6affca4b00019f647ab13ad3d541ca8725e4fad",
-  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.9.zip"
+  "version": "1.0.11",
+  "notes": "Prompt AI: không chép lời thuyết minh vào prompt video; hồ sơ cho mọi nhân vật lặp lại (kể cả con vật, thần tiên); bối cảnh không ghi cứng ánh sáng; bỏ dấu chấm đôi.",
+  "zip_url": "https://raw.githubusercontent.com/nguyenngocvinhst-lgtm/veo-tool/main/releases/VeoTool_v1.0.11.zip",
+  "sha256": "0f6c9c86a1ae20113e5ff864ea4f2748254dc077ef4be14ebcc0790430004181",
+  "download_page": "https://github.com/nguyenngocvinhst-lgtm/veo-tool/raw/main/releases/VeoTool_v1.0.11.zip"
 }

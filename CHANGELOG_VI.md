@@ -1,5 +1,11 @@
 # Thay đổi
 
+## v1.0.11 (sửa Prompt AI theo lần chạy thật, 12/2026)
+- **Lời thuyết minh không còn bị chép vào prompt video.** Trước đây Gemini hay chép nguyên câu thuyết minh tiếng Việt vào phần ÂM THANH, nên Veo có thể đọc hoặc hiện chữ. Nay phần ÂM THANH chỉ gồm tiếng nền, nhạc, hiệu ứng; bật thuyết minh thì ghi rõ "no voice-over". Nếu Gemini vẫn chép, tool tự xóa câu đó khỏi prompt.
+- **Có hồ sơ cho MỌI nhân vật lặp lại** (tối đa 6), kể cả con vật, chim, nhân vật thần tiên, ông tiên, linh vật. Trước đây chỉ 2 nhân vật chính có hồ sơ nên con hạc, ông tiên mỗi cảnh một kiểu.
+- **Bối cảnh cố định không ghi cứng giờ, thời tiết, ánh sáng** (trước đây ghi "nắng chiều" nên mâu thuẫn với cảnh ban đêm). Ánh sáng do từng cảnh tự mô tả.
+- Prompt mở đầu thẳng bằng nội dung cảnh (bỏ chữ "Scene:"), không còn dấu chấm đôi "..".
+
 ## v1.0.9 (Prompt AI không lặp đoạn phong cách, 12/2026)
 - Khi danh mục có prompt mẫu (ví dụ "Hoạt hình 2D tài liệu"), AI không còn chép câu phong cách ở đầu mẫu vào từng cảnh nữa, vì tool đã tự chèn phong cách, nhân vật và bối cảnh. Prompt gọn hơn, không bị lặp 2 lần.
 

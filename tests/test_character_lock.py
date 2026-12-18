@@ -47,7 +47,7 @@ def test_every_scene_repeats_full_character_sheet(monkeypatch):
     assert MOM in p2 and BI in p2          # tên nhắc trong prompt dù Gemini quên liệt kê
     assert MOM not in p3 and BI not in p3  # cảnh không người: không chèn nhân vật thừa
     for p in res.prompts:
-        assert p.startswith("Scene: ") and "Visual style (identical in every scene): Pixar-like 3D animation" in p
+        assert not p.startswith("Scene") and ".." not in p and "Visual style (identical in every scene): Pixar-like 3D animation" in p
     # Flow nhận diện cảnh theo 40 ký tự đầu: các cảnh phải khác nhau ngay phần đầu
     assert len({p[:40] for p in res.prompts}) == 3
     assert res.scenes[1]["characters"] == ["Mẹ", "Bé Bi"]
@@ -57,7 +57,7 @@ def test_every_scene_repeats_full_character_sheet(monkeypatch):
 
 def test_vietnamese_labels_and_saved_sheet(monkeypatch, tmp_path):
     res, _ = _run(monkeypatch, "Vietnamese")
-    assert res.prompts[0].startswith("Cảnh: ") and "Phong cách hình ảnh" in res.prompts[0]
+    assert res.prompts[0].startswith("SETTING: B01") and "Phong cách hình ảnh" in res.prompts[0]
     assert "Nhân vật (giữ ĐÚNG ngoại hình" in res.prompts[0]
     res.save(tmp_path, 8)
     sheet = (tmp_path / "NhanVat.txt").read_text(encoding="utf-8")
@@ -150,3 +150,19 @@ def test_viral_formula_rules_and_script_file(monkeypatch, tmp_path):
     res2 = prompt_studio.PromptStudio(Settings(), "x").run(
         prompt_studio.StudioRequest(idea="x", template_name="x", style_guide="y", scenes=1), log=lambda m: None)
     assert res2.viral == {}
+
+
+def test_narration_not_copied_into_prompt_and_no_double_dots():
+    body = 'SETTING: B01. ACTION: Ti runs. AUDIO: birds, "Ngày xửa ngày xưa có một cậu bé tên Ti." soft flute.'
+    out = prompt_studio.strip_narration(body, "Ngày xửa ngày xưa có một cậu bé tên Ti.")
+    assert "Ngày xửa" not in out and "birds" in out and "soft flute" in out
+    p = prompt_studio.compose_prompt("A walk.", "Storybook style.", [{"name": "Ti", "look": "boy in blue sandals.."}],
+                                     location={"id": "B01", "look": "village path."})
+    assert ".." not in p and p.startswith("A walk.")
+
+
+def test_rules_cover_all_recurring_characters_and_audio(monkeypatch):
+    res, fm = _run(monkeypatch)
+    assert "animals, birds, magical beings" in fm.calls[0]
+    assert "NEVER put the narration text" in fm.systems[0] and "no voice-over" in fm.systems[0]
+    assert "Do NOT mention time of day" in fm.calls[0]
