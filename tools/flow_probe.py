@@ -101,7 +101,7 @@ def main():
     page.reload(wait_until="domcontentloaded")
     page.wait_for_timeout(15000)
     step("sau_tai_lai")
-    tiles = page.locator("img[src*='/asb/'], img[src*='googleusercontent']")
+    tiles = page.locator("img[src*='/asb/']")
     n = tiles.count()
     print(f"   thấy {n} ảnh video")
     if n:

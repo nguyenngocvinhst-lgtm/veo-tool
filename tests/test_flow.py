@@ -54,7 +54,8 @@ def kill_browser(port):
 def _run(mode, prompts, parallel, tmp_path, port, image=False):
     os.environ["APPDATA"] = str(tmp_path / "appdata")  # hồ sơ Chrome riêng cho từng bài
     server = srv_mod.start()
-    path = "agent/project/abc" if mode.startswith("agent") else "fx/tools/flow/project/abc"
+    path = ("agent/project/abc" if mode.startswith("agent") else "nf/project/abc" if mode.startswith("asb")
+            else "fx/tools/flow/project/abc")
     url = f"http://127.0.0.1:{server.server_address[1]}/{path}?mode={mode}"
     s = Settings(video_source="flow", flow_url=url, flow_parallel=parallel, flow_port=port,
                  output_dir=str(tmp_path), poll_seconds=1, max_retries=1, skip_existing=False)
@@ -110,6 +111,20 @@ def test_flow_agent_ui(tmp_path, parallel):
     sent = [u["sent"] for u in srv_mod.UPLOADS if "sent" in u and u.get("prompt") in prompts]
     assert sent and all(x.startswith("Create exactly 1 video") for x in sent), sent
     assert not any(srv_mod.WRONG_CLICKS), "đã bấm nhầm nút của tiện ích AITOPIA"
+
+
+@pytest.mark.parametrize("mode,parallel,port", [("asb", 1, 9430), ("asb", 3, 9431), ("asbimg", 2, 9432)])
+def test_flow_new_asb(tmp_path, mode, parallel, port):
+    """Flow mới: video là ảnh /asb/ không kèm chữ → mở ô đọc prompt; tải qua link hoặc nút Tải xuống 720p."""
+    prompts = PROMPTS if parallel > 1 else ["a red fox runs in snow", "a boat on a calm lake at dawn"]
+    jobs, _ = _run(mode, prompts, parallel, tmp_path, port)
+    _check(jobs)
+
+
+@pytest.mark.parametrize("parallel,port", [(3, 9433)])
+def test_flow_new_asb_shared_prefix(tmp_path, parallel, port):
+    jobs, _ = _run("asb", SHARED, parallel, tmp_path, port)
+    _check(jobs)
 
 
 def test_flow_agent_image(tmp_path):

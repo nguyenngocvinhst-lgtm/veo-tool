@@ -1,5 +1,11 @@
 # Thay đổi
 
+## v1.0.13 (nhận và tải video trên Flow mới flow.google.com, 12/2026)
+- **Sửa lỗi "đã tạo xong trên Flow mà tool không tải về".** Flow mới hiện video dưới dạng ảnh xem trước (không còn thẻ video), nên bản cũ không thấy. Nay tool nhận các ô video này, **mở từng ô để đọc prompt gốc** Flow ghi bên phải rồi mới ghép đúng cảnh (không đoán theo thứ tự, tránh nhầm cảnh khi chạy nhiều luồng).
+- Tải video bằng link gốc; nếu Flow không cho tải thẳng thì tool **bấm nút "Tải xuống" → "720p – Kích thước gốc"** của Flow giống như bạn tự tải.
+- Địa chỉ Flow cũ (labs.google) tự đổi sang **flow.google.com**. Ở trang chủ Flow, tool tự mở tab "Dự án" rồi bấm "Dự án mới"; không còn gõ nhầm prompt vào ô trên trang chủ.
+- Lưu ý: mẫu mặc định của Flow hiện là **Omni 1.2 Flash (clip 4 giây, 12 tín dụng)**. Muốn clip 8 giây như Veo, hãy chọn mẫu Veo trong ô chọn mẫu của Flow trước khi bấm BẮT ĐẦU.
+
 ## v1.0.12 (sửa lỗi từ lần chạy thật trên máy Windows, 12/2026)
 - **Giọng Vbee:** gói tài khoản không có đọc nhanh (Vbee báo "This feature is not supported in user package") → tool tự chuyển sang đọc Batch và nhớ cho tài khoản này, không báo lỗi nữa.
 - Lệnh dòng (`python -m veo_tool.cli`) in được tiếng Việt trên cửa sổ dòng lệnh Windows.

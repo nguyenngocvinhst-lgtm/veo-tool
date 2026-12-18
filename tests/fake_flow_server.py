@@ -116,6 +116,59 @@ document.querySelector('.generate-icon-button').onclick = () => {
 window.APPROVALS = [];
 </script></body></html>"""
 
+# Flow mới (flow.google.com, 12/2026): video hiện thành ẢNH <img src="/asb/ID"> không kèm chữ, ở cả khung chat và lưới;
+# bấm vào ảnh mở trình xem (prompt gốc bên phải + nút "Tải nội dung nghe nhìn xuống" → menu chất lượng → tải về).
+# Lưới đặt SAU khung chat: chữ đứng trước ảnh trong lưới là prompt mới nhất (không phải prompt của ảnh).
+NEW_PAGE = r"""<!doctype html><html><body>
+<div id=chat></div>
+<div class="ProseMirror" role="textbox" contenteditable="true" aria-label="Bạn muốn tạo gì?" style="min-height:20px;border:1px solid"></div>
+<button type=submit aria-label="Bắt đầu tạo" class="mdc-icon-button generate-icon-button"><i>arrow_forward</i></button>
+<div id=grid></div>
+<div id=viewer></div>
+<script>
+const mode = new URLSearchParams(location.search).get('mode') || '';
+let n = 0;
+function img(id) { const i = document.createElement('img'); i.src = '/asb/' + id + '?mode=' + mode; i.width = 240; i.height = 135;
+  i.onclick = () => openViewer(id); return i; }
+window.SENT = {};
+function openViewer(id) {
+  const v = document.getElementById('viewer');
+  v.innerHTML = '<div class=bar><button aria-label="Quay lại"><i>arrow_back</i></button>' +
+    '<button aria-label="Tải nội dung nghe nhìn xuống"><i>download</i></button></div><div class=side></div><div class=menu></div>';
+  setTimeout(() => { const s = v.querySelector('.side'); if (s) s.innerText = window.SENT[id]; }, 800);
+  v.querySelector('[aria-label="Quay lại"]').onclick = () => { v.innerHTML = ''; };
+  v.querySelector('[aria-label="Tải nội dung nghe nhìn xuống"]').onclick = () => {
+    v.querySelector('.menu').innerHTML = '<div role=menuitem>270p – GIF động</div><div role=menuitem class=q>720p – Kích thước gốc</div>';
+    v.querySelector('.q').onclick = () => { const a = document.createElement('a'); a.href = '/dl/' + id; a.download = 'flow.mp4';
+      document.body.appendChild(a); a.click(); a.remove(); };
+  };
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('viewer').innerHTML = ''; });
+document.querySelector('.generate-icon-button').onclick = () => {
+  const box = document.querySelector('.ProseMirror');
+  const text = box.innerText.trim();
+  if (!text) return;
+  box.innerText = '';
+  const prompt = text.includes('exactly: ') ? text.split('exactly: ').pop() : text;
+  const user = document.createElement('div'); user.className = 'msg user'; user.innerText = text;
+  const bot = document.createElement('div'); bot.className = 'msg bot'; bot.innerText = 'Đang tạo video của bạn...';
+  document.getElementById('chat').append(user, bot);
+  const id = 'AEOJ' + Math.random().toString(36).slice(2) + 'zzzzzzzz';
+  window.SENT[id] = text;
+  const tile = document.createElement('div'); tile.className = 'tile'; tile.innerHTML = '<span>Đang tạo 10%</span>';
+  document.getElementById('grid').prepend(tile);
+  const delay = prompt.includes('SLOW') ? 7000 : 2500 + (n++ % 3) * 1200;
+  setTimeout(async () => {
+    await fetch('/api/generate', {method: 'POST', body: JSON.stringify({prompt, id, sent: text})});
+    if (prompt.includes('BLOCK')) { bot.innerText = 'Rất tiếc, yêu cầu này có thể vi phạm chính sách của chúng tôi.'; tile.remove(); return; }
+    bot.innerText = 'Đây là video của bạn';
+    bot.appendChild(img(id));
+    tile.innerHTML = ''; tile.appendChild(img(id));
+  }, delay);
+};
+</script></body></html>"""
+
+ASB: dict[str, str] = {}
 VIDEOS: dict[str, bytes] = {}
 UPLOADS: list[dict] = []
 WRONG_CLICKS: list[str] = []
@@ -150,6 +203,28 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         base = f"http://{self.headers['Host']}"
+        if u.path.startswith("/nf/"):
+            return self._send(NEW_PAGE.encode(), "text/html; charset=utf-8")
+        if u.path.startswith("/asb/"):
+            prompt = ASB.get(u.path[5:], "")
+            if q.get("mode") == "asbimg" or "video" not in (self.headers.get("Accept") or ""):
+                from PIL import Image
+                import io
+                b = io.BytesIO(); Image.new("RGB", (240, 135), (20, 120, 90)).save(b, "JPEG")
+                return self._send(b.getvalue(), "image/jpeg")
+            self.send_response(302)
+            self.send_header("Location", base + "/vid/" + prompt.replace(" ", "%20") + ".mp4")
+            self.end_headers()
+            return
+        if u.path.startswith("/dl/"):
+            body = video_for(ASB.get(u.path[4:], ""))
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Disposition", 'attachment; filename="flow.mp4"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if u.path.startswith("/agent/"):
             return self._send(AGENT_PAGE.encode(), "text/html; charset=utf-8")
         if u.path.startswith("/_/AiSandboxAngularFrontend/data/batchexecute"):
@@ -193,7 +268,10 @@ class H(BaseHTTPRequestHandler):
             WRONG_CLICKS.append(self.path)
         if self.path.startswith("/api/always"):
             ALWAYS.append(1)
-        UPLOADS.append(json.loads(self.rfile.read(n) or b"{}"))
+        rec = json.loads(self.rfile.read(n) or b"{}")
+        if rec.get("id", "").startswith("AEOJ"):
+            ASB[rec["id"]] = rec["prompt"]
+        UPLOADS.append(rec)
         self._send(b"{}", "application/json")
 
 

@@ -75,6 +75,8 @@ class Settings:
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
                 known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+                if "labs.google" in str(known.get("flow_url", "")):  # Flow đã chuyển sang flow.google.com
+                    known["flow_url"] = "https://flow.google.com/"
                 return cls(**known)
             except Exception:
                 pass
